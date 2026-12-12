@@ -1,0 +1,13 @@
+{
+  "uid": "walletguard", "title": "WalletGuard operational overview", "schemaVersion": 39,
+  "version": 1, "refresh": "5s", "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {"id": 1, "title": "API p95 latency (seconds)", "type": "timeseries", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}, "datasource": {"uid": "prometheus", "type": "prometheus"}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by(le) (rate(walletguard_http_request_seconds_bucket[5m])))"}]},
+    {"id": 2, "title": "Cache hit ratio", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8}, "datasource": {"uid": "prometheus", "type": "prometheus"}, "targets": [{"refId": "A", "expr": "sum(rate(walletguard_cache_requests_total{result=\"hit\"}[5m])) / clamp_min(sum(rate(walletguard_cache_requests_total[5m])), 0.001)"}]},
+    {"id": 3, "title": "Consumer lag (records)", "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8}, "datasource": {"uid": "prometheus", "type": "prometheus"}, "targets": [{"refId": "A", "expr": "max by(topic) (walletguard_consumer_lag)", "legendFormat": "{{topic}}"}]},
+    {"id": 4, "title": "RPC uptime (1=available)", "type": "timeseries", "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8}, "datasource": {"uid": "prometheus", "type": "prometheus"}, "targets": [{"refId": "A", "expr": "walletguard_rpc_up", "legendFormat": "chain {{chain_id}}"}]},
+    {"id": 5, "title": "Block sync lag", "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8}, "datasource": {"uid": "prometheus", "type": "prometheus"}, "targets": [{"refId": "A", "expr": "walletguard_block_sync_lag", "legendFormat": "chain {{chain_id}}"}]},
+    {"id": 6, "title": "Retries and dead letters", "type": "timeseries", "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8}, "datasource": {"uid": "prometheus", "type": "prometheus"}, "targets": [{"refId": "A", "expr": "walletguard_consumer_failures_total"}, {"refId": "B", "expr": "walletguard_dead_letter_total"}]},
+    {"id": 7, "title": "Structured application logs (JSON correlation_id)", "type": "logs", "gridPos": {"x": 0, "y": 24, "w": 24, "h": 10}, "datasource": {"uid": "loki", "type": "loki"}, "targets": [{"refId": "A", "expr": "{job=\"walletguard\"} | json"}]}
+  ]
+}

@@ -373,6 +373,13 @@ export default function App() {
         </main>
         <footer className="page-footer">
           <span>WalletGuard · Public addresses. Private control.</span>
+          <a
+            href={`${apiOrigin}/docs`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            API / Swagger ↗
+          </a>
           <span>Ethereum · Polygon · Sepolia</span>
         </footer>
       </div>

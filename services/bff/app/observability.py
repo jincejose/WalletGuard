@@ -4,7 +4,7 @@ import time
 import uuid
 
 from flask import g, request
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 
 REQUESTS = Counter(
     "walletguard_http_requests_total", "HTTP responses", ["method", "route", "status"]
@@ -12,6 +12,7 @@ REQUESTS = Counter(
 LATENCY = Histogram("walletguard_http_request_seconds", "HTTP latency", ["route"])
 CACHE = Counter("walletguard_cache_requests_total", "Cache lookups", ["namespace", "result"])
 CACHE_LATENCY = Histogram("walletguard_cache_lookup_seconds", "Cache lookup time", ["namespace"])
+DEMO_ALERT = Gauge("walletguard_demo_alert", "Judge-triggered operational alert (1=active)")
 
 
 class JsonFormatter(logging.Formatter):

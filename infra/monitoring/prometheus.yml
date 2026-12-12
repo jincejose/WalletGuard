@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+rule_files: ["/etc/prometheus/alerts.yml"]
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["alertmanager:9093"]}]
+scrape_configs:
+  - job_name: bff
+    static_configs: [{targets: ["bff:5000"]}]
+  - job_name: alert-worker
+    static_configs: [{targets: ["alert-worker:9101"]}]
+  - job_name: indexer
+    static_configs: [{targets: ["indexer:9102"]}]
+  - job_name: redpanda
+    metrics_path: /public_metrics
+    static_configs: [{targets: ["redpanda:9644"]}]

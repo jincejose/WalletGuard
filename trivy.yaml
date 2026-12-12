@@ -1,0 +1,16 @@
+scan:
+  skip-dirs:
+    - node_modules
+    - packages/wallet/node_modules
+    - .venv
+    - .git
+    - .vscode
+    - apps/shell/android
+    - apps/shell/ios
+    - apps/shell/dist
+    - apps/security-mfe/dist
+    - apps/alerts-mfe/dist
+    - apps/portfolio-mfe/dist
+  skip-files:
+    - .env
+severity: [HIGH, CRITICAL]

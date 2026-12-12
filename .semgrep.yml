@@ -1,0 +1,18 @@
+rules:
+  - id: walletguard-no-wallet-secret-identifiers
+    languages: [generic]
+    severity: ERROR
+    message: Wallet signing-secret handling is forbidden; use a connected wallet.
+    paths:
+      include: [apps/**/src/**, packages/**/src/**, services/bff/app/**, services/indexer/**, services/alert-worker/**]
+    pattern-regex: '\b(privateKey|private_key|seedPhrase|seed_phrase|mnemonic)\s*[:=]'
+  - id: walletguard-no-shell-interpolation
+    languages: [python]
+    severity: ERROR
+    message: Do not invoke a shell for application subprocesses.
+    pattern: subprocess.run(..., shell=True, ...)
+  - id: walletguard-no-eval
+    languages: [python, javascript, typescript]
+    severity: ERROR
+    message: Dynamic eval is not permitted in application code.
+    pattern: eval(...)

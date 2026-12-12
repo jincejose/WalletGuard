@@ -122,6 +122,27 @@ class ReadSchema(Schema):
     read = fields.Boolean(required=True)
 
 
+class MonitoringSchema(Schema):
+    enabled = fields.Boolean(required=True)
+
+
+@alerts.route("/demo/monitoring-alert")
+class MonitoringDemo(MethodView):
+    @jwt_required()
+    @alerts.arguments(MonitoringSchema)
+    @alerts.response(200, ObjectSchema)
+    def post(self, data):
+        if not current_app.config["DEMO_MODE"]:
+            abort(404, message="Demo monitoring controls disabled.")
+        from .observability import DEMO_ALERT
+
+        DEMO_ALERT.set(1 if data["enabled"] else 0)
+        current_app.logger.warning(
+            "monitoring_demo_alert", extra={"data": {"enabled": data["enabled"]}}
+        )
+        return {"data": {"enabled": data["enabled"]}}
+
+
 @alerts.route("/notifications/<int:notification_id>")
 class NotificationDetail(MethodView):
     @jwt_required()

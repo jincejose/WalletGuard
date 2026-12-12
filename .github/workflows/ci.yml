@@ -1,0 +1,69 @@
+name: WalletGuard checks and security
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: npm ci
+      - run: python -m venv .venv && .venv/bin/pip install -r services/bff/requirements-dev.txt
+      - run: npm run lint && npm run typecheck && npm run build
+      - run: .venv/bin/ruff check services/bff/app services/bff/tests services/bff/migrations services/indexer services/alert-worker scripts infra/debezium
+      - run: .venv/bin/python -m pytest services/bff/tests -q
+      - run: python scripts/check_wallet_secrets.py --self-test
+      - run: npm audit --audit-level=high
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: {name: browser-evidence, path: test-results/}
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/src:ro" -w /src semgrep/semgrep:1.131.0 semgrep scan --config .semgrep.yml --error --metrics=off
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: docker run --rm -v "$PWD:/repo:ro" -w /repo zricethezav/gitleaks:v8.24.3 git /repo --config /repo/.gitleaks.toml --redact --no-banner
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/repo" -w /repo aquasec/trivy:0.62.1 fs --config trivy.yaml --scanners vuln,secret --exit-code 1 .
+  codeql:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        language: [javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with: {languages: '${{ matrix.language }}', build-mode: none}
+      - uses: github/codeql-action/analyze@v4
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: android-actions/setup-android@v3
+      - run: npm ci && npm run mobile:sync
+        env: {VITE_API_ORIGIN: 'http://10.0.2.2:8080'}
+      - run: bash apps/shell/android/gradlew -p apps/shell/android assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: {name: walletguard-android-debug, path: apps/shell/android/app/build/outputs/apk/debug/app-debug.apk}

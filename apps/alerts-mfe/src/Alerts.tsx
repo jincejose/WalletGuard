@@ -240,6 +240,59 @@ export default function Alerts({
       <button disabled={busy} onClick={() => void act(load)}>
         Refresh notifications
       </button>
+      {demoMode && (
+        <div className="p2-actions">
+          {[true, false].map((enabled) => (
+            <button
+              key={String(enabled)}
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await request('/demo/monitoring-alert', {
+                    method: 'POST',
+                    body: JSON.stringify({ enabled }),
+                  });
+                  setMessage(
+                    enabled
+                      ? 'Monitoring alert enabled. Wait about 20 seconds, then inspect Alertmanager.'
+                      : 'Monitoring alert cleared.',
+                  );
+                })
+              }
+            >
+              {enabled ? 'Trigger monitoring alert' : 'Clear monitoring alert'}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        disabled={busy}
+        onClick={() =>
+          void act(async () => {
+            const result = await request<{ data: unknown }>('/indexing/status');
+            setMessage(`Indexer coverage: ${JSON.stringify(result.data)}`);
+          })
+        }
+      >
+        Show indexer coverage
+      </button>
+      <p>
+        <a
+          href="http://localhost:3000/d/walletguard"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Grafana dashboard ↗
+        </a>{' '}
+        ·{' '}
+        <a
+          href="http://localhost:9093"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Alertmanager ↗
+        </a>
+      </p>
       {message && <p role="status">{message}</p>}
       {error && (
         <p className="error" role="alert">

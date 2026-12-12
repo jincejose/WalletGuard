@@ -1,0 +1,27 @@
+groups:
+  - name: walletguard
+    rules:
+      - alert: WalletGuardDemoAlert
+        expr: walletguard_demo_alert == 1
+        for: 10s
+        labels: {severity: warning}
+        annotations: {summary: "Judge-triggered WalletGuard monitoring alert"}
+      - alert: WalletGuardDeadLetter
+        expr: increase(walletguard_dead_letter_total[2m]) > 0
+        labels: {severity: warning}
+        annotations: {summary: "An event exhausted retries and reached the DLQ"}
+      - alert: WalletGuardServiceDown
+        expr: up{job=~"bff|alert-worker|indexer"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "WalletGuard service scrape is unavailable"}
+      - alert: WalletGuardRpcDown
+        expr: walletguard_rpc_up == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "An RPC provider or indexing query is unavailable"}
+      - alert: WalletGuardSyncLag
+        expr: walletguard_block_sync_lag > 200
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Indexer is behind the configured block-lag limit"}
