@@ -1,0 +1,75 @@
+import os
+
+import click
+from flask import current_app
+from flask.cli import with_appcontext
+from werkzeug.security import generate_password_hash
+
+from .extensions import db
+from .models import User, Wallet
+
+DEMO_ADDRESSES = ["0x" + "1" * 40, "0x" + "2" * 40]
+
+
+@click.command("seed-demo")
+@with_appcontext
+def seed_demo_command():
+    """Idempotently create a demo account and synthetic public-address fixtures."""
+    if not current_app.config["DEMO_MODE"]:
+        click.echo("Demo mode disabled; seed skipped.")
+        return
+    seed_demo()
+    click.echo("Demo account and synthetic snapshots are ready.")
+
+
+def seed_demo():
+    email = os.environ.get("DEMO_EMAIL", "demo@walletguard.local").lower()
+    user = db.session.scalar(db.select(User).filter_by(email=email))
+    if not user:
+        user = User(
+            email=email,
+            password_hash=generate_password_hash(
+                os.environ.get("DEMO_PASSWORD", "WalletGuard-Demo-2026!")
+            ),
+        )
+        db.session.add(user)
+        db.session.flush()
+        for address, label in zip(DEMO_ADDRESSES, ["Demo savings", "Demo daily"], strict=True):
+            db.session.add(Wallet(user_id=user.id, address=address, label=label))
+    db.session.commit()
+    mongo = current_app.extensions["mongo_db"]
+    mongo.balance_snapshots.create_index("address", unique=True)
+    mongo.contract_metadata.create_index([("chain_id", 1), ("address", 1)], unique=True)
+    for index, address in enumerate(DEMO_ADDRESSES):
+        mongo.balance_snapshots.update_one(
+            {"address": address},
+            {
+                "$setOnInsert": {
+                    "simulated": True,
+                    "holdings": [
+                        {
+                            "chain_id": 1,
+                            "chain": "Ethereum",
+                            "symbol": "ETH",
+                            "quantity": "1.25" if index == 0 else "0.25",
+                            "price_usd": "2400.00",
+                        },
+                        {
+                            "chain_id": 137,
+                            "chain": "Polygon",
+                            "symbol": "POL",
+                            "quantity": "500" if index == 0 else "100",
+                            "price_usd": "0.40",
+                        },
+                        {
+                            "chain_id": 11155111,
+                            "chain": "Sepolia",
+                            "symbol": "ETH",
+                            "quantity": "0.10",
+                            "price_usd": "0",
+                        },
+                    ],
+                }
+            },
+            upsert=True,
+        )

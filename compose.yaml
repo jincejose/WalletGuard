@@ -1,0 +1,98 @@
+name: walletguard
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-walletguard}
+      MYSQL_USER: ${MYSQL_USER:-walletguard}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-walletguard-local-only}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root-local-only}
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --binlog-expire-logs-seconds=604800
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --user=$$MYSQL_USER --database=$$MYSQL_DATABASE -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  mongodb:
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-walletguard}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-mongo-local-only}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --username \"$$MONGO_INITDB_ROOT_USERNAME\" --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  bff:
+    build:
+      context: .
+      dockerfile: infra/docker/bff.Dockerfile
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-walletguard}:${MYSQL_PASSWORD:-walletguard-local-only}@mysql:3306/${MYSQL_DATABASE:-walletguard}
+      MONGO_URL: mongodb://${MONGO_USER:-walletguard}:${MONGO_PASSWORD:-mongo-local-only}@mongodb:27017/walletguard?authSource=admin
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-only-change-this-to-a-random-64-character-secret-before-deploying}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      DEMO_EMAIL: ${DEMO_EMAIL:-demo@walletguard.local}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-WalletGuard-Demo-2026!}
+    ports:
+      - "127.0.0.1:5000:5000"
+    depends_on:
+      mysql: { condition: service_healthy }
+      mongodb: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      bff: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  mongo-data:
+  redis-data:

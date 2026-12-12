@@ -1,0 +1,202 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from flask import current_app
+from flask.views import MethodView
+from flask_jwt_extended import (
+    create_access_token,
+    create_refresh_token,
+    get_jwt_identity,
+    jwt_required,
+)
+from flask_smorest import Blueprint, abort
+from sqlalchemy.exc import IntegrityError
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from .cache import cached
+from .extensions import db
+from .models import User, Wallet
+from .schemas import (
+    LoginSchema,
+    PortfolioSchema,
+    RegistrationSchema,
+    RuntimeSchema,
+    SessionSchema,
+    UserSchema,
+    WalletInputSchema,
+    WalletSchema,
+)
+
+auth = Blueprint("auth", __name__, url_prefix="/api/v1/auth", description="JWT authentication")
+wallets = Blueprint(
+    "wallets", __name__, url_prefix="/api/v1/wallets", description="Watch-only wallets"
+)
+portfolio = Blueprint(
+    "portfolio", __name__, url_prefix="/api/v1", description="Portfolio snapshots"
+)
+
+
+def session(user):
+    return {
+        "access_token": create_access_token(identity=user.id),
+        "refresh_token": create_refresh_token(identity=user.id),
+        "user": user,
+    }
+
+
+@auth.route("/register")
+class Register(MethodView):
+    @auth.doc(security=[])
+    @auth.arguments(RegistrationSchema)
+    @auth.response(201, SessionSchema)
+    def post(self, data):
+        user = User(
+            email=data["email"].lower(), password_hash=generate_password_hash(data["password"])
+        )
+        db.session.add(user)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, message="An account with this email already exists.")
+        return session(user)
+
+
+@auth.route("/login")
+class Login(MethodView):
+    @auth.doc(security=[])
+    @auth.arguments(LoginSchema)
+    @auth.response(200, SessionSchema)
+    def post(self, data):
+        user = db.session.scalar(db.select(User).filter_by(email=data["email"].lower()))
+        # Compare against a real hash even for unknown emails to reduce account timing differences.
+        password_hash = user.password_hash if user else current_app.config["DUMMY_PASSWORD_HASH"]
+        valid = check_password_hash(password_hash, data["password"])
+        if not user or not valid:
+            abort(401, message="Invalid email or password.")
+        return session(user)
+
+
+@auth.route("/refresh")
+class Refresh(MethodView):
+    @jwt_required(refresh=True)
+    @auth.response(200, SessionSchema)
+    def post(self):
+        user = db.session.get(User, get_jwt_identity())
+        if not user:
+            abort(401, message="Account no longer exists.")
+        return session(user)
+
+
+@auth.route("/me")
+class Me(MethodView):
+    @jwt_required()
+    @auth.response(200, UserSchema)
+    def get(self):
+        user = db.session.get(User, get_jwt_identity())
+        if not user:
+            abort(401, message="Account no longer exists.")
+        return user
+
+
+@wallets.route("")
+class WalletList(MethodView):
+    @jwt_required()
+    @wallets.response(200, WalletSchema(many=True))
+    def get(self):
+        return db.session.scalars(
+            db.select(Wallet)
+            .filter_by(user_id=get_jwt_identity())
+            .order_by(Wallet.label, Wallet.id)
+        ).all()
+
+    @jwt_required()
+    @wallets.arguments(WalletInputSchema)
+    @wallets.response(201, WalletSchema)
+    def post(self, data):
+        label = data["label"].strip()
+        if not label:
+            abort(422, message="Wallet label must not be blank.")
+        wallet = Wallet(user_id=get_jwt_identity(), address=data["address"].lower(), label=label)
+        db.session.add(wallet)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            abort(409, message="This wallet is already on your watchlist.")
+        return wallet
+
+
+@wallets.route("/<string:wallet_id>")
+class WalletDetail(MethodView):
+    @jwt_required()
+    @wallets.response(204)
+    def delete(self, wallet_id):
+        wallet = db.session.scalar(
+            db.select(Wallet).filter_by(id=wallet_id, user_id=get_jwt_identity())
+        )
+        if not wallet:
+            abort(404, message="Wallet not found.")
+        db.session.delete(wallet)
+        db.session.commit()
+
+
+def load_balances(address):
+    doc = current_app.extensions["mongo_db"].balance_snapshots.find_one({"address": address})
+    return doc.get("holdings", []) if doc else []
+
+
+@portfolio.route("/runtime")
+class Runtime(MethodView):
+    @portfolio.doc(security=[])
+    @portfolio.response(200, RuntimeSchema)
+    def get(self):
+        return {"demo_mode": current_app.config["DEMO_MODE"], "phase": "P1"}
+
+
+@portfolio.route("/portfolio")
+class Portfolio(MethodView):
+    @jwt_required()
+    @portfolio.response(200, PortfolioSchema)
+    def get(self):
+        owned = db.session.scalars(
+            db.select(Wallet)
+            .filter_by(user_id=get_jwt_identity())
+            .order_by(Wallet.label, Wallet.id)
+        ).all()
+        aggregated = {}
+        demo = current_app.config["DEMO_MODE"]
+        # P1 deliberately has no live RPC provider. Never present fixtures as live data.
+        if demo:
+            for wallet in owned:
+                entries = cached(
+                    "balances",
+                    f"balances:demo:v1:{wallet.address}",
+                    lambda address=wallet.address: load_balances(address),
+                )
+                for entry in entries:
+                    key = (entry["chain_id"], entry["symbol"])
+                    if key not in aggregated:
+                        aggregated[key] = {**entry, "quantity": Decimal("0")}
+                    aggregated[key]["quantity"] += Decimal(entry["quantity"])
+        holdings = []
+        total = Decimal("0")
+        for entry in sorted(
+            aggregated.values(), key=lambda item: (item["chain_id"], item["symbol"])
+        ):
+            value = entry["quantity"] * Decimal(entry["price_usd"])
+            total += value
+            holdings.append({**entry, "quantity": str(entry["quantity"]), "value_usd": str(value)})
+        return {
+            "wallets": owned,
+            "holdings": holdings,
+            "total_value_usd": str(total),
+            "simulated": demo,
+            "as_of": datetime.now(UTC).isoformat(),
+            "coverage": (
+                "P1 simulated fixture snapshot; only seeded addresses have balances. "
+                "Sepolia test assets are valued at $0."
+                if demo
+                else "Live indexing is not implemented in P1; balances are unavailable."
+            ),
+        }
