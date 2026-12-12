@@ -81,9 +81,9 @@ export default function Accounting({ request }: { request: ApiRequest }) {
         </button>
       </div>
       <p className="muted">
-        Record actual native ETH/POL purchases and sales in USD. Entries are
-        manual and separate from simulated balances. Dates use your local
-        timezone.
+        Record actual native or catalog/watched-token purchases and sales in
+        USD. Entries are manual and separate from simulated balances. Dates use
+        your local timezone.
       </p>
       {error && (
         <p className="error" role="alert">
@@ -154,10 +154,12 @@ export default function Accounting({ request }: { request: ApiRequest }) {
         </button>
       </form>
       {report?.summary.map((row) => (
-        <p key={row.chain_id}>
-          {networks.find((n) => n.id === row.chain_id)?.symbol} · Remaining:{' '}
-          {row.quantity} · Cost basis: ${row.remaining_cost_usd} · Average buy
-          price:{' '}
+        <p key={`${row.chain_id}:${row.token_address}`}>
+          {row.token_address === 'native'
+            ? networks.find((n) => n.id === row.chain_id)?.symbol
+            : row.token_address}{' '}
+          · Remaining: {row.quantity} · Cost basis: ${row.remaining_cost_usd} ·
+          Average buy price:{' '}
           {row.average_buy_price_usd ? `$${row.average_buy_price_usd}` : '—'} ·
           Realized gain/loss: ${row.realized_gain_usd}
         </p>
@@ -179,7 +181,14 @@ export default function Accounting({ request }: { request: ApiRequest }) {
             {report?.trades.map((trade) => (
               <tr key={trade.id}>
                 <td>{trade.occurred_at}</td>
-                <td>{networks.find((n) => n.id === trade.chain_id)?.name}</td>
+                <td>
+                  {networks.find((n) => n.id === trade.chain_id)?.name}
+                  {trade.token_address !== 'native' && (
+                    <code className="wallet-address">
+                      {trade.token_address}
+                    </code>
+                  )}
+                </td>
                 <td>{trade.side}</td>
                 <td>{trade.quantity}</td>
                 <td>{trade.total_usd}</td>

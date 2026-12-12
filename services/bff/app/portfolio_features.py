@@ -36,9 +36,10 @@ def contract_verification(chain_id, address):
     key = {"chain_id": chain_id, "address": address}
     existing = collection.find_one(key)
     now = datetime.now(UTC)
-    if existing and existing.get("checked_at", "") > (now - timedelta(hours=6)).isoformat():
-        return existing.get("verification_status", "unknown")
     api_key = current_app.config.get("ETHERSCAN_API_KEY", "")
+    if existing and existing.get("checked_at", "") > (now - timedelta(hours=6)).isoformat():
+        if existing.get("verification_status") != "unknown" or not api_key:
+            return existing.get("verification_status", "unknown")
     status = "unknown"
     if api_key:
         try:

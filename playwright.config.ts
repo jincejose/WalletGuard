@@ -17,7 +17,7 @@ export default defineConfig({
             process.platform === 'win32'
               ? '.venv\\Scripts\\python.exe scripts/local_test_bff.py'
               : '.venv/bin/python scripts/local_test_bff.py',
-          url: 'http://127.0.0.1:5000/health/live',
+          url: `http://127.0.0.1:${process.env.E2E_BFF_PORT ?? '5000'}/health/live`,
           reuseExistingServer: false,
         },
         {

@@ -31,8 +31,8 @@ class RemoteBoundary extends Component<
   render() {
     return this.state.failed ? (
       <section className="panel" role="alert">
-        <h2>Portfolio module is unavailable</h2>
-        <p>Check the portfolio container, then reload this page.</p>
+        <h2>A workspace module is unavailable</h2>
+        <p>Check remote readiness, then reload this page.</p>
         <button onClick={() => window.location.reload()}>Reload</button>
       </section>
     ) : (
@@ -135,7 +135,7 @@ export default function App() {
   return (
     <div className="app-layout">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="WalletGuard home">
+        <a className="brand" href="#portfolio" aria-label="WalletGuard home">
           <span className="brand-icon">W</span>
           <span>
             WalletGuard<small>YOUR ONCHAIN LOOKOUT</small>
@@ -163,7 +163,7 @@ export default function App() {
           <p>Public addresses only. Your wallet stays in your control.</p>
         </div>
         <div className="sidebar-footer">
-          BUILD 0.2 <span>PHASE TWO</span>
+          BUILD 1.0 <span>HACKATHON WORKSPACE</span>
         </div>
       </aside>
 

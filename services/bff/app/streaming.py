@@ -73,9 +73,17 @@ def evaluate(event):
                 if rule.kind == "price_above"
                 else price < Decimal(rule.threshold)
             )
-        elif kind == "transfer" and rule.kind == "transfer":
+        elif (
+            kind == "transfer"
+            and rule.kind == "transfer"
+            and rule.asset == event.get("asset", "native")
+        ):
             matched = True
-        elif kind == "approval" and rule.kind == "risky_approval":
+        elif (
+            kind == "approval"
+            and rule.kind == "risky_approval"
+            and rule.asset in ("native", event.get("asset"))
+        ):
             matched = int(event["risk_score"]) >= Decimal(rule.threshold)
         else:
             continue

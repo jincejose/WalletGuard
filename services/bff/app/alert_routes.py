@@ -63,6 +63,7 @@ class Rules(MethodView):
     @alerts.arguments(RuleSchema)
     @alerts.response(201, ObjectSchema)
     def post(self, data):
+        data["asset"] = data["asset"].lower()
         if db.session.query(AlertRule).filter_by(user_id=get_jwt_identity()).count() >= 50:
             abort(422, message="Maximum 50 rules per account.")
         row = AlertRule(user_id=get_jwt_identity(), **data)
@@ -77,6 +78,7 @@ class RuleDetail(MethodView):
     @alerts.arguments(RuleSchema)
     @alerts.response(200, ObjectSchema)
     def put(self, data, rule_id):
+        data["asset"] = data["asset"].lower()
         row = db.session.scalar(
             db.select(AlertRule).filter_by(id=rule_id, user_id=get_jwt_identity())
         )

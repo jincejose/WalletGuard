@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import type {
   Portfolio as PortfolioData,
   PortfolioProps,
@@ -20,23 +26,33 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
   const [address, setAddress] = useState('');
   const [source, setSource] = useState('live');
   const [loading, setLoading] = useState(false);
+  const controller = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    controller.current?.abort();
+    const next = new AbortController();
+    controller.current = next;
     setError('');
     setLoading(true);
     try {
-      setData(await request<PortfolioData>(`/portfolio?source=${source}`));
+      setData(
+        await request<PortfolioData>(`/portfolio?source=${source}`, {
+          signal: next.signal,
+        }),
+      );
     } catch (cause) {
+      if (next.signal.aborted) return;
       setError(
         cause instanceof Error ? cause.message : 'Unable to load portfolio.',
       );
     } finally {
-      setLoading(false);
+      if (controller.current === next) setLoading(false);
     }
   }, [request, source]);
 
   useEffect(() => {
     void load();
+    return () => controller.current?.abort();
   }, [load]);
 
   async function addWallet(event: FormEvent) {
@@ -95,7 +111,6 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
         Portfolio data source
         <select
           value={source}
-          disabled={loading}
           onChange={(event) => {
             setData(null);
             setSource(event.target.value);

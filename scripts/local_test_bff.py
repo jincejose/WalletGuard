@@ -1,7 +1,9 @@
 """Browser-test server ONLY: uses SQLite, mongomock and fakeredis, not real databases."""
 
+import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import fakeredis
 import mongomock
@@ -16,9 +18,10 @@ from app.seed import seed_demo  # noqa: E402
 
 
 def main():
+    temporary = TemporaryDirectory(prefix="walletguard-browser-")
     app = create_app(
         {
-            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+            "SQLALCHEMY_DATABASE_URI": f"sqlite:///{(Path(temporary.name) / 'browser.db').as_posix()}",
             "JWT_SECRET_KEY": "browser-tests-only-not-a-production-secret",
             "MONGO_CLIENT": mongomock.MongoClient(),
             "REDIS_CLIENT": fakeredis.FakeRedis(decode_responses=True),
@@ -28,7 +31,15 @@ def main():
     with app.app_context():
         upgrade(directory=str(SERVICE / "migrations"))
         seed_demo()
-    serve(app, host="127.0.0.1", port=5000, threads=4)
+    try:
+        serve(
+            app,
+            host="127.0.0.1",
+            port=int(os.environ.get("E2E_BFF_PORT", "5000")),
+            threads=16,
+        )
+    finally:
+        temporary.cleanup()
 
 
 if __name__ == "__main__":

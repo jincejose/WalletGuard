@@ -23,6 +23,8 @@ test('browser wallet connection, network switch, explicit Sepolia signing and di
   // Injected test wallet only: this does not prove a real wallet signed or broadcast anything.
   await page.addInitScript(() => {
     let chain = '0x1';
+    let switchAttempts = 0;
+    let receipts = 0;
     const account = `0x${'4'.repeat(40)}`;
     const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
     const state = window as unknown as { ethereum: unknown; sent: unknown[] };
@@ -48,15 +50,22 @@ test('browser wallet connection, network switch, explicit Sepolia signing and di
           return [account];
         if (method === 'eth_chainId') return chain;
         if (method === 'wallet_switchEthereumChain') {
+          if (switchAttempts++ === 0) throw { code: 4902 };
           chain = params![0].chainId;
           listeners.chainChanged?.forEach((callback) => callback(chain));
           return null;
         }
+        if (method === 'wallet_addEthereumChain') return null;
         if (method === 'eth_sendTransaction') {
           state.sent.push(params![0]);
           return `0x${'a'.repeat(64)}`;
         }
-        if (method === 'eth_getTransactionReceipt') return { status: '0x1' };
+        if (method === 'eth_getTransactionReceipt') {
+          receipts++;
+          return receipts === 1
+            ? null
+            : { status: receipts === 2 ? '0x0' : '0x1' };
+        }
         throw new Error(`Unexpected method ${method}`);
       },
     };
@@ -102,6 +111,16 @@ test('browser wallet connection, network switch, explicit Sepolia signing and di
   ]);
   await page.getByRole('button', { name: 'Check transaction receipt' }).click();
   await expect(
+    page.getByText('Transaction is still pending.', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Check transaction receipt' }).click();
+  await expect(
+    page.getByText('Transaction reverted. No successful execution.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Check transaction receipt' }).click();
+  await expect(
     page.getByText('Transaction confirmed successfully on Sepolia.', {
       exact: false,
     }),
@@ -110,6 +129,65 @@ test('browser wallet connection, network switch, explicit Sepolia signing and di
     'href',
     'https://app.uniswap.org/',
   );
+  const owner = `0x${'4'.repeat(40)}`;
+  const token = `0x${'b'.repeat(40)}`;
+  const spender = `0x${'c'.repeat(40)}`;
+  const transaction = {
+    from: owner,
+    to: token,
+    chainId: '0xaa36a7',
+    value: '0x0',
+    data: `0x095ea7b3${spender.slice(2).padStart(64, '0')}${'0'.repeat(64)}`,
+  };
+  // Stub the allowance response to exercise the UI signing hand-off; RPC/calldata are separately tested in pytest.
+  await page.route('**/api/v1/approvals/check', (route) =>
+    route.fulfill({
+      json: {
+        owner,
+        chain_id: 11155111,
+        token,
+        spender,
+        allowance_raw: '1000',
+        risk: 'high',
+        risk_score: 85,
+        reasons: ['Intercepted test allowance'],
+        block_number: 1,
+        checked_at: new Date().toISOString(),
+        coverage: 'Test allowance response, not a real chain read.',
+        revoke_transaction: transaction,
+      },
+    }),
+  );
+  await page
+    .getByRole('combobox', { name: 'Approval owner', exact: true })
+    .selectOption({ label: `Connected browser wallet · ${owner}` });
+  await page
+    .getByRole('textbox', { name: 'Token contract', exact: true })
+    .fill(token);
+  await page
+    .getByRole('textbox', { name: 'Spender address', exact: true })
+    .fill(spender);
+  await page
+    .getByRole('button', { name: 'Check live approval', exact: true })
+    .click();
+  await page
+    .getByRole('button', {
+      name: 'Revoke on Sepolia (set allowance to 0)',
+      exact: true,
+    })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { sent: unknown[] }).sent.length,
+      ),
+    )
+    .toBe(2);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { sent: unknown[] }).sent[1],
+    ),
+  ).toEqual(transaction);
   await page
     .getByRole('button', { name: 'Disconnect wallet', exact: true })
     .click();

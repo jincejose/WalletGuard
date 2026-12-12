@@ -84,6 +84,7 @@ export interface AccountingReport {
   trades: {
     id: string;
     chain_id: number;
+    token_address: string;
     side: string;
     quantity: string;
     total_usd: string;
@@ -94,6 +95,7 @@ export interface AccountingReport {
   }[];
   summary: {
     chain_id: number;
+    token_address: string;
     quantity: string;
     remaining_cost_usd: string;
     average_buy_price_usd: string | null;

@@ -1,247 +1,297 @@
 # WalletGuard
 
-Watch-only, multi-wallet portfolio and approval protection for Ethereum, Polygon and Sepolia.
+Multi-wallet portfolio, gas fees, token-approval guard and event-driven alerts for
+**Ethereum, Polygon and Sepolia**. React/TypeScript federation frontend, Flask BFF,
+MySQL + MongoDB + Redis, Redpanda/Debezium and a provisioned monitoring stack.
 
-**Current milestone: P2 live-chain, browser-wallet, approval-check and accounting features implemented.** Real Ethereum/Polygon/Sepolia RPC reads, CoinGecko pricing, an Ethereum USDC/Aave allowance read and MySQL ledger restart persistence passed on December 12, 2026. See [P2 setup and verification](docs/p2-verification.md) and the earlier [P1 record](docs/p1-verification.md).
+**Live data is the default.** Select **Offline demo** explicitly for labelled
+fixtures. WalletGuard never requests, transmits or stores wallet signing secrets.
+Transactions are approved in the user's own wallet, and app signing is Sepolia-only.
 
-## P1 includes
+## Start
 
-- React + TypeScript shell loading `portfolio-mfe` through real Module Federation.
-- Responsive sign-in/registration, JWT authentication, and user-isolated public-address watchlists.
-- Flask REST API, request validation, offline Swagger UI and OpenAPI.
-- MySQL migrations for users/wallets, MongoDB synthetic balance snapshots, Redis cache-aside with a 20-second TTL.
-- Structured request/cache logs, correlation IDs, Prometheus metrics, liveness/readiness.
-- Compose-managed MySQL, MongoDB, Redis, BFF and Nginx-hosted frontend, with persistent database volumes.
-
-Only the two seeded addresses have fixture balances in **Simulated fixtures** mode. Select **Live blockchain — native coins** to read real native ETH/POL from Ethereum, Polygon and Sepolia. P2 adds manual FIFO acquisition accounting/CSV exports, explicit ERC-20 token/spender approval checks, browser-wallet connection and Sepolia-only transaction signing. P3 adds streaming/alerts; P4 adds the other two remotes and mobile packaging; P5 adds CI scanners and the monitoring stack; P6 completes the judging/deployment/legacy presentation documents.
-
-## P2: connect your wallet and use live networks
-
-1. Start Compose and open http://localhost:8080. Sign in or register; the public demo login still works.
-2. Install/enable MetaMask, Rabby or Coinbase Wallet's browser extension. Select the detected wallet, click **Connect wallet**, and approve public-account access in the wallet.
-3. Click **Watch connected address**. In the portfolio, select **Live blockchain — native coins**. Network status, sampled blocks, balance time and quote time are shown. Missing providers/prices are labelled unavailable; the value becomes a priced subtotal when incomplete.
-4. **Switch network** requests Ethereum, Polygon or Sepolia in your wallet. **Send Sepolia self-test (0 ETH)** requests a zero-value transaction to your own account. Sepolia test ETH is needed for gas. Check the receipt or explorer link after submission.
-5. **Approval Guard:** select a watched owner, network, ERC-20 token contract and spender. The server reads that exact allowance and contract bytecode at a specified block. An unlimited/extremely large allowance or an approved spender without bytecode is flagged high risk. On Sepolia, the matching connected owner can request `approve(spender, 0)` and then recheck the allowance after confirmation.
-6. **Acquisition ledger:** manually enter native ETH (Ethereum) or POL (Polygon) purchases/sales, transaction USD totals, fees and timestamps. FIFO computes realized gain/loss, remaining cost basis and average acquisition price. **Export FIFO CSV** downloads the authenticated ledger.
-
-The Uniswap and Aave links open their official applications separately. Those applications request their own wallet connection; WalletGuard does not share its app session or execute swaps/lending operations. Browser-wallet connection is not proof of wallet ownership and does not replace app login.
-
-### P2 providers and scope
-
-Compose defaults to PublicNode HTTPS RPCs. Override `ETHEREUM_RPC_URL`, `POLYGON_RPC_URL` and `SEPOLIA_RPC_URL` in `.env` with server-side Alchemy, Infura or another compatible **batch-capable** HTTPS EVM JSON-RPC provider if desired. Secrets in provider URLs stay in the BFF. CoinGecko's public simple-price API supplies ETH/POL quotes; `COINGECKO_API_KEY` optionally supplies a **Demo API** key. Live mode needs internet; simulated fixtures remain offline.
-
-- Portfolio coverage is native currency only, not ERC-20/NFT/DeFi indexing. Sepolia has a deliberate $0 valuation. The reported total covers only the supported native assets.
-- RPC chain IDs are checked, balances use a common block per network, and network failures remain explicit. Live balances cache for 20 seconds and quotes for 60 seconds; per-pair approval checks are uncached.
-- Approval analysis is a specified-pair heuristic, not automatic historical discovery, a contract audit, Permit2/NFT coverage or a wallet-safety guarantee. Allowances are displayed as exact raw base units.
-- Signing is enabled only on Sepolia. Wallet signing prompts stay inside the browser wallet; WalletGuard never requests private keys or seed phrases. Connection/signing account and chain are rechecked before requesting a transaction.
-- The ledger is user-entered, account-level and native-asset-only; it does not infer trades from transfers, fetch historical acquisition prices, calculate unrealized P/L or produce jurisdiction-specific tax filings. Sepolia is excluded. Sales cannot exceed earlier acquisitions; acquisitions with dependent sales cannot be removed.
-
-P2 integration commands (Docker must be on PATH for `--restart`):
-
-```powershell
-.\.venv\Scripts\python.exe scripts/smoke_p2.py --restart --live
-$env:E2E_BASE_URL = 'http://127.0.0.1:8080'
-npm run test:e2e
-Remove-Item Env:E2E_BASE_URL
-```
-
-Omit `--live` to verify ledger persistence without contacting public providers. Browser tests inject a test wallet; they do not establish that a real extension signed/broadcast a transaction. A real-wallet Sepolia walkthrough requires the user's wallet approval and test ETH.
-
-## Start with Docker
-
-Install Docker Desktop with its WSL2 backend on Windows, or Docker Engine + Compose on Linux. Docker must be running **Linux containers**. Node/Python installations on the host are unnecessary for the full Compose application.
-
-From the repository root:
+Install Docker Desktop with Linux containers/WSL2 (Windows), or Docker Engine and
+Compose (Linux/macOS). From this repository:
 
 ```sh
-docker compose up --build
+docker compose up
 ```
 
-Subsequent starts can use `docker compose up`. Compose has local-demo defaults, so an `.env` file is optional. To customize, copy `.env.example` to `.env` and edit it; `.env` is ignored by Git. Database credentials are interpolated into connection URLs, so use URL-safe values for these local settings. P2 reads the provider settings documented above.
+The first startup builds the application images and downloads dependencies/images;
+it needs internet. After changing application code use `docker compose up --build`.
+Migrations precede idempotent demo seeding. Named volumes retain local state.
 
-Initial image builds/package downloads require internet. After images are built and cached, simulated-portfolio runtime uses local fixtures and local Swagger assets; no RPC, pricing service, fonts or CDN is required for that view. Live reads and approval checks require external providers.
-
-| Service | Address |
+| Service | URL / access |
 |---|---|
-| Application | http://localhost:8080 |
-| Swagger UI | http://localhost:8080/docs |
-| OpenAPI | http://localhost:8080/openapi.json |
-| Dependency readiness | http://localhost:8080/health/ready |
-| BFF / Prometheus metrics | http://localhost:5000/metrics |
+| App | http://localhost:8080 |
+| Swagger / OpenAPI | http://localhost:8080/docs · http://localhost:8080/openapi.json |
+| Database readiness | http://localhost:8080/health/ready |
+| Grafana dashboard | http://localhost:3000/d/walletguard |
+| Prometheus | http://localhost:9090 |
+| Alertmanager | http://localhost:9093 |
+| Loki | http://localhost:3100 |
+| Debezium connector | http://localhost:8083/connectors/walletguard-mysql/status |
 
-Database ports stay inside the Compose network. Enter them with `docker compose exec`; native database installations are not required.
+**App demo login:** `demo@walletguard.local` / `WalletGuard-Demo-2026!`, or click
+**Fill demo credentials**. This fills the login form; it does not silently switch
+live data to fixtures. **Grafana:** `admin` / `walletguard-local-demo` by default.
+These are deliberately published local-demo credentials.
 
-### Demo login
+Compose starts backend, gateway, streaming, CDC bootstrap and monitoring together.
+Wait for application readiness and the connector's task to report `RUNNING` before
+the CDC demonstration. Database ports remain inside the Compose network; operational
+ports are bound to host loopback.
 
-Click **Fill demo credentials**, then **Sign in**:
+## Live versus offline demo
 
-```text
-Email:    demo@walletguard.local
-Password: WalletGuard-Demo-2026!
+- **Portfolio:** defaults to native ETH/POL and catalog/custom watched ERC-20 balances.
+  Add multiple public addresses or use **Watch connected address**. Prices come from
+  CoinGecko; network status, sampled blocks and timestamps are visible. Unknown
+  tokens/NFTs/DeFi positions are not silently counted. Missing values remain unavailable;
+  incomplete totals are labelled priced subtotals. Sepolia assets have $0 value.
+- **Offline portfolio:** two seeded addresses aggregate to **$3,840.00**. Synthetic
+  acquisition basis/P&L is labelled with the fixtures. Unknown addresses have no
+  invented fixture balances. Offline approval and gas selectors work without RPCs.
+- **Approval Guard:** discover current approvals from catalog/watched-token Approval
+  events in an explicit bounded range, then confirm `allowance()` live. Risk scores
+  explain large allowances, missing source verification and the configured blocklist.
+  Results distinguish `verified`, `unverified` and `unknown`. No fixture produces
+  real revoke calldata. Actual revocation requires the matching connected Sepolia owner.
+- **Accounting:** manually record native or catalog/watched-token trades with USD
+  totals and fees. Portfolio basis uses moving weighted average and needs quantity
+  reconciliation. Tax reporting uses **FIFO**, including prior-year acquisitions
+  before selecting disposals in a UTC year. Unknown history stays unavailable.
+- **Alerts:** CRUD/pause/edit rules for gas, prices, asset moves and risky approvals.
+  Native movement means sampled balance deltas (including possible gas effects);
+  ERC-20 movement means decoded indexed logs. Rules are user-scoped, events deduplicated,
+  and threshold alerts rearm after the condition clears.
+- **Simulations:** gas drop, transfer, risky approval and price-target buttons enqueue
+  labelled user-scoped events in MySQL. They traverse actual CDC/Kafka/consumer/SSE.
+  A failed-event button demonstrates three attempts and a dead-letter topic.
+- **Tax exports:** save a year-end report, then download CSV and an immutable ERP JSON
+  payload. Export creation also writes the transactional outbox. ERP delivery itself
+  is a documented architecture, not a deployed SOAP adapter.
+
+## Configuration
+
+Copy `.env.example` to `.env` to override local defaults; `.env` is Git-ignored.
+Never put wallet signing material in configuration or form fields.
+
+| Setting | Purpose |
+|---|---|
+| `DEMO_MODE=true` | Enable idempotent demo seed, offline selectors and simulation buttons; live stays the default |
+| `ETHEREUM_RPC_URL`, `POLYGON_RPC_URL`, `SEPOLIA_RPC_URL` | Server-only, batch-capable HTTPS EVM endpoints; PublicNode defaults, replace with Alchemy/Infura/free-tier URLs |
+| `ETHERSCAN_API_KEY` | Etherscan V2 source-verification status; missing/failed lookup is `unknown` |
+| `COINGECKO_API_KEY` | Optional CoinGecko **Demo API** key |
+| `BLOCKLISTED_CONTRACTS` | Comma-separated operator-maintained public contract addresses |
+| `WALLETCONNECT_PROJECT_ID` | Public Reown project ID for actual QR/mobile pairing |
+| `JWT_SECRET_KEY` and DB passwords | App/service credentials; use distinct strong values outside local demo |
+| `CDC_PASSWORD`, `GRAFANA_PASSWORD` | CDC database user and initial Grafana admin configuration |
+| `VITE_API_ORIGIN` | Build-time API origin for bundled mobile assets; web uses same-origin gateway |
+
+Providers have free-tier limits. Errors are reported, not replaced with fake live
+data. ETH/POL/USDC catalog quotes are supported; arbitrary custom-token quotes may
+remain unavailable. Balance/price/gas TTLs are 20/60/15 seconds. Source-verification
+metadata is stored in MongoDB. No NFT/DeFi/Permit2 or unrestricted full-history claim.
+
+The demo seed does not reset existing passwords, restore deleted wallets or overwrite
+user rules. Grafana's initial password is retained by its volume. Recreating containers
+does not reset those volumes. `docker compose down` retains state;
+`docker compose down --volumes` **deletes local state**.
+
+## Wallet and mobile use
+
+Web supports EIP-6963/injected MetaMask-compatible wallets. Connection shares a public
+account; it is not SIWE ownership authentication and does not replace app login.
+Uniswap and Aave links open separate apps with their own connection prompts.
+
+Capacitor Android/iOS projects use the same shell and bundled federation remotes.
+Android debug APK was built successfully; iOS binary builds require macOS/Xcode.
+WalletConnect pairing needs a configured project ID and user approval. Local
+notifications need permission and an active/reconnected SSE session, not background
+push. **Setup/build/install commands and verification limits:** [docs/mobile.md](docs/mobile.md).
+
+APK output: `apps/shell/android/app/build/outputs/apk/debug/app-debug.apk`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser[Web browser] --> Gateway[Nginx gateway]
+  Mobile[Capacitor Android / iOS] --> BFF[Flask BFF: JWT REST and SSE]
+  Gateway --> Shell[React shell]
+  Shell --> Portfolio[portfolio-mfe]
+  Shell --> Security[security-mfe]
+  Shell --> Alerts[alerts-mfe]
+  Shell -->|injected API / stream client| BFF
+  BFF --> MySQL[(MySQL)]
+  BFF --> Mongo[(MongoDB)]
+  BFF --> Redis[(Redis cache)]
+  BFF --> Providers[RPC / Etherscan / CoinGecko]
+  Security -->|wallet protocol only| Wallet[User-owned wallet]
+  BFF --> Prometheus[Prometheus / Grafana]
+  BFF --> Logs[Structured logs: Alloy / Loki]
 ```
 
-These are deliberately public, local-demo application credentials. They can be changed through `DEMO_EMAIL` and `DEMO_PASSWORD` before first startup; the fill button uses the published defaults. Seeding does not reset an existing account's password or restore deleted wallets.
+Remotes receive the shell's authenticated client; application data goes through the
+BFF. The wallet protocol is used only for connection/network/signing/receipt requests.
+Tokens are held in memory; reloading requires app login. Access JWTs expire after
+15 minutes; the UI reports expiration. Swagger also documents refresh.
 
-The initial portfolio totals **$3,840.00**: 1.5 synthetic ETH at $2,400, 600 synthetic POL at $0.40, and 0.2 Sepolia ETH at $0. All screens label this data as simulated. Demo public addresses are `0x1111111111111111111111111111111111111111` and `0x2222222222222222222222222222222222222222`.
+## Event flow
 
-### Windows Docker troubleshooting
+```mermaid
+flowchart LR
+  API[Rule / wallet / tax writes] --> DB[(MySQL binlog)]
+  Demo[Simulation controls] --> Outbox[(MySQL transactional outbox)]
+  Outbox --> DB
+  DB --> Debezium[Debezium connector]
+  Debezium --> CDC[Redpanda CDC topics]
+  CDC --> Relay[Worker outbox relay]
+  RPC[Confirmed RPC blocks / prices / gas] --> Indexer[Indexer + Mongo checkpoints]
+  Indexer --> Domain[Redpanda domain topics]
+  Relay --> Domain
+  Domain --> Consumer[Alert rule evaluation]
+  Consumer --> Inbox[(MySQL notifications + dedup IDs)]
+  Inbox --> SSE[Authenticated SSE resume stream]
+  SSE --> UI[Alerts MFE / mobile local notification]
+  Consumer --> Retry[Bounded retry / backoff]
+  Retry --> DLQ[Dead-letter topic]
+  Consumer --> Metrics[Prometheus / Alertmanager]
+```
 
-On the development workstation, Docker Desktop was found under the per-user install directory, but the current terminal had no `docker` on PATH. Open a new terminal after installation or, for that installation layout, run:
+Domain topics: `walletguard.chain.transfers.v1`, `walletguard.chain.approvals.v1`,
+`walletguard.market.gas.v1`, `walletguard.market.prices.v1`,
+`walletguard.alerts.triggered.v1`, `walletguard.tax.exports.v1`,
+`walletguard.retry.v1`, `walletguard.dead-letter.v1`.
+CDC topics use `walletguard.cdc.<database>.<table>`; Connect internal/schema-history
+topics are excluded from application consumer subscriptions.
+
+## Deployment and scaling — design only
+
+```mermaid
+flowchart TB
+  Users[Web / mobile users] --> Global[Global routing + WAF]
+  Global --> CDN[Versioned MFE assets on CDN]
+  Global --> Primary[Primary-region Kubernetes]
+  Global -. failover .-> Secondary[Warm secondary region]
+  Primary --> BFFPool[BFF deployment: CPU / latency HPA]
+  Primary --> Workers[Consumer deployment: KEDA lag scaling]
+  Primary --> Indexers[Partitioned indexer leases]
+  BFFPool --> SQL[(MySQL writer + read replicas)]
+  BFFPool --> Cache[(Redis)]
+  Indexers --> Mongo[(Mongo replica set)]
+  Workers --> Kafka[(Replicated Kafka / Redpanda)]
+  SQL -. backups / replication .-> Secondary
+  Mongo -. replicated state .-> Secondary
+  Kafka -. cross-region replication .-> Secondary
+```
+
+Peak loads are absorbed with Redis TTLs, coalesced provider reads, bounded work queues,
+provider budgets/backoff, pagination and per-user limits. Match consumer replicas to
+partition counts; use durable idempotency and commit offsets only after processing.
+SSE uses resumable IDs and a dedicated fan-out tier when connection counts outgrow
+the demo's threaded BFF. CDC reads the writer binlog. See [deployment design](docs/deployment.md)
+for replicas, failure fencing, RPO/RTO targets and recovery tradeoffs. No Kubernetes,
+multi-region deployment or autoscaling experiment is claimed here.
+
+## Legacy ERP integration — design only
+
+```mermaid
+flowchart LR
+  WG[WalletGuard year-end export] --> TX[(MySQL export + outbox transaction)]
+  TX --> CDC[Debezium]
+  CDC --> Kafka[Kafka tax.exports topic]
+  Kafka --> Adapter[Anti-corruption adapter + durable inbox]
+  Adapter --> Queue[Retry / rate limit / circuit breaker]
+  Queue --> Tunnel[mTLS over VPN]
+  Tunnel --> SOAP[SOAP / XML accounting contract]
+  SOAP --> ERP[On-premise Java tax ERP]
+  ERP --> Reconcile[Acknowledgment + reconciliation]
+  Reconcile --> Adapter
+  Queue --> DLQ[Operator-reviewed DLQ]
+```
+
+Use `export_id` as the immutable idempotency/reconciliation key, escape XML using
+an XML library, map exact decimal strings explicitly, and authenticate both ends.
+ERP downtime leaves durable queued exports; bounded retries/circuit breaking prevent
+request storms and duplicate postings. See [legacy design](docs/legacy-integration.md).
+
+## All 10 judging requirements
+
+| # | Requirement | Files | Visible demonstration / evidence |
+|---|---|---|---|
+| 1 | Cross-platform | `apps/shell/capacitor.config.ts`, `apps/shell/android`, `apps/shell/ios` | Responsive browser test + Android APK; iOS project/sync, native build pending macOS |
+| 2 | Three MFEs + BFF | `apps/*-mfe`, `apps/shell/vite.config.ts`, `packages/contracts` | Three separately fetched `remoteEntry.js` requests; shell-injected authenticated client |
+| 3 | REST / JWT / validation / OpenAPI | `services/bff/app`, migrations | Swagger auth/validation, tenant-isolated accounts; backend tests |
+| 4 | Cache-aside | `services/bff/app/cache.py`, `chains.py`, `portfolio_features.py` | Repeat refresh; Redis hit/miss/latency logs and Grafana cache ratio |
+| 5 | Polyglot persistence | `models.py`, MySQL migrations, Mongo event/metadata collections | Persist watchlists/rules/tax exports; show Mongo history and real restart smoke |
+| 6 | Kafka + CDC + alerts | `services/indexer`, `services/alert-worker`, `infra/debezium` | Four simulation IDs traverse real outbox/CDC/Kafka/SSE; retries and DLQ |
+| 7 | Review/security automation | `.github/workflows/ci.yml`, `.semgrep.yml`, secret guard | Locally executed scanners; inspect workflow. Hosted CodeQL/Actions pending a GitHub remote/run |
+| 8 | Observability | `infra/monitoring`, `observability.py`, worker metrics | Live dashboards/logs; trigger a real Alertmanager alert |
+| 9 | Deployment/scaling design | `docs/deployment.md` | CDN/Kubernetes/HPA/KEDA/replica/failover diagram and tradeoffs |
+| 10 | Legacy design | `docs/legacy-integration.md` | Download actual ERP payload; explain outbox/Kafka/SOAP/idempotency/downtime flow |
+
+## Verification and local development
+
+Node 22+ and Python 3.12+ are needed for host checks, not for Compose-only startup.
+On Windows the workstation's Docker CLI is under
+`$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin`; add that directory to the
+process PATH before smoke scripts that invoke `docker`. Ensure Docker Desktop's
+Linux engine has finished starting. The earlier virtualization blocker was resolved.
 
 ```powershell
-$env:Path = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
-docker compose version
-wsl --status
-```
-
-The initial setup was blocked by disabled virtualization. On December 12, 2026, firmware virtualization and the Windows hypervisor were available, and Docker's Linux engine started successfully. If WSL2 reports disabled virtualization on another setup, enable CPU virtualization in firmware and the **Virtual Machine Platform** Windows feature. In an administrator terminal, Windows recommends:
-
-```powershell
-wsl --install --no-distribution
-```
-
-Complete any requested restart, launch Docker Desktop, and wait for `docker info` to show a working server before starting Compose. Firmware changes and machine restarts were not performed by this project.
-
-### Database integration and persistence checks
-
-With Compose healthy, use host Python 3.12+ (standard library only):
-
-```sh
-python scripts/smoke_p1.py
-python scripts/smoke_p1.py --restart
-```
-
-The smoke check exercises the actual HTTP gateway, remote entry, Swagger assets, registration, JWT, wallets and portfolio. `--restart` restarts MySQL/MongoDB/Redis and the BFF, then verifies persisted account/wallet/snapshot state. It creates a unique test account and removes its test wallets on success. It is intended for `DEMO_MODE=true` with the seeded snapshots.
-
-```sh
-docker compose ps
-docker compose logs -f bff
-docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "SHOW TABLES"'
-docker compose exec redis redis-cli INFO stats
-docker compose down
-```
-
-Normal shutdown keeps named database volumes. `docker compose down --volumes` deletes local state and allows a fresh seed on the next start.
-
-## Local development and checks
-
-Toolchains: Node 22+ and Python 3.12+; Compose uses Node 22 and Python 3.12 images. This workstation's local checks used Node 26.15.0 and Python 3.14.3.
-
-```sh
 npm ci
 python -m venv .venv
-```
-
-Windows PowerShell:
-
-```powershell
 .\.venv\Scripts\python.exe -m pip install -r services/bff/requirements-dev.txt
 npm run lint
 npm run typecheck
 npm run build
-.\.venv\Scripts\ruff.exe check services/bff/app services/bff/tests services/bff/migrations scripts
-.\.venv\Scripts\ruff.exe format --check services/bff/app services/bff/tests services/bff/migrations scripts
+.\.venv\Scripts\ruff.exe check services/bff/app services/bff/tests services/bff/migrations services/indexer services/alert-worker scripts infra/debezium
 .\.venv\Scripts\python.exe -m pytest services/bff/tests -q
+.\.venv\Scripts\python.exe scripts/check_wallet_secrets.py --self-test
 npx playwright install chromium
 npm run test:e2e
 ```
 
-On macOS/Linux, substitute `.venv/bin/python` and `.venv/bin/ruff` for the Windows executable paths.
-
-**Test boundary:** pytest and default Playwright tests use SQLite, mongomock and fakeredis. They do not establish real MySQL/MongoDB/Redis integration. The MySQL migration is also compiled offline; only the Compose smoke check verifies actual database containers.
-
-To run the browser suite against production-built assets:
+Default pytest/Playwright use SQLite, mongomock and fakeredis. P3 browser checks skip
+without an existing real stack. To verify actual containers, run sequentially:
 
 ```powershell
-npm run build
-$env:E2E_PRODUCTION = 'true'
-npm run test:e2e
-Remove-Item Env:E2E_PRODUCTION
-```
-
-To run the same browser tests against the real, already-running Compose app:
-
-```powershell
+$env:Path = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
+.\.venv\Scripts\python.exe scripts/smoke_p1.py --restart
+.\.venv\Scripts\python.exe scripts/smoke_p2.py --restart --live
+.\.venv\Scripts\python.exe scripts/smoke_p3.py
+.\.venv\Scripts\python.exe scripts/smoke_p5.py
 $env:E2E_BASE_URL = 'http://127.0.0.1:8080'
 npm run test:e2e
 Remove-Item Env:E2E_BASE_URL
 ```
 
-Use the default demo account and unmodified demo fixtures for that suite. Playwright does not start mock services when `E2E_BASE_URL` is set.
+Never run restart smoke alongside browser tests. `--live` requires actual external
+providers; omit it for database/ledger checks. Injected-wallet tests do not prove real
+extension pairing, signatures or broadcasts. Repeated smoke runs create unique local
+test accounts; successful runs remove their test wallets/trades, while tax snapshots
+and notification evidence are retained.
 
-### Interactive frontend development
+`npm run dev` starts/builds the three remotes before the shell at http://localhost:5173.
+Run the BFF/dependencies in Compose. Reload after remote rebuilds. The helper
+`scripts/local_test_bff.py` uses temporary SQLite and in-memory Mongo/Redis, without
+durable state. Set `E2E_BFF_PORT=5010` to run the mock browser suite alongside an
+existing Compose BFF on port 5000; the test config and Vite proxy use that override.
 
-Run the BFF with its real dependencies in Docker:
+## Evidence and presentation
 
-```sh
-docker compose up --build mysql mongodb redis bff
-```
+- Phase records: [P1](docs/p1-verification.md), [P2](docs/p2-verification.md),
+  [P3](docs/p3-verification.md), [P4](docs/p4-verification.md), [P5](docs/p5-verification.md),
+  [P6](docs/p6-verification.md).
+- [Button/action verification matrix](docs/interaction-checklist.md).
+- [API and data reference](docs/api-and-data.md).
+- [Judge walkthrough and video script](docs/demo-script.md).
+- [Slide-by-slide PPT outline](docs/presentation-outline.md).
+- [Deployment design](docs/deployment.md), [legacy integration](docs/legacy-integration.md),
+  [mobile build/install guide](docs/mobile.md).
 
-In another terminal:
-
-```sh
-npm run dev
-```
-
-Open http://localhost:5173. The remote is built and served on 4174 before the shell starts. Edits rebuild the remote; reload the shell after remote edits. Shell changes have Vite HMR.
-
-For a temporary UI preview without Docker, use `.venv\Scripts\python.exe scripts/local_test_bff.py` in one PowerShell terminal and `npm run dev` in another. That helper is explicitly **test-only**, with in-memory SQLite/Mongo/Redis substitutes and no durable data.
-
-## P1 architecture
-
-```mermaid
-flowchart LR
-    Browser[Browser] --> Gateway[Nginx :8080]
-    Gateway --> Shell[React shell]
-    Shell --> Remote[portfolio-mfe remoteEntry.js]
-    Shell -->|application API calls| BFF[Flask BFF :5000]
-    Remote -->|injected shell API client| BFF
-    BFF --> MySQL[(MySQL: users + wallets)]
-    BFF --> Redis[(Redis: 20s balance cache)]
-    BFF --> Mongo[(MongoDB: simulated snapshots)]
-```
-
-The shell owns authentication and the only frontend API client. The remote receives that client through typed props and has no database/provider credentials. API tokens live in React memory; page reload requires login. Access tokens expire after 15 minutes; the API also exposes refresh, but P1's UI asks the user to log in again on expiration. Sign-out clears the in-memory session.
-
-Startup order: healthy databases → Alembic migration → idempotent seed (only in demo mode) → Gunicorn → healthy BFF → Nginx. One Gunicorn process with four threads keeps P1's in-process Prometheus counters coherent; multiprocess/scaled aggregation is future work.
-
-## P1 API
-
-| Method | Path | Auth |
-|---|---|---|
-| POST | `/api/v1/auth/register` | Public |
-| POST | `/api/v1/auth/login` | Public |
-| POST | `/api/v1/auth/refresh` | Refresh JWT |
-| GET | `/api/v1/auth/me` | Access JWT |
-| GET / POST | `/api/v1/wallets` | Access JWT |
-| DELETE | `/api/v1/wallets/{id}` | Access JWT, owner only |
-| GET | `/api/v1/portfolio` | Access JWT |
-| GET | `/api/v1/runtime` | Public |
-| GET | `/health/live`, `/health/ready`, `/metrics` | Local operational endpoints |
-
-Use Swagger's **Authorize** button with the access token returned by login. Errors carry a correlation ID that also appears in response headers and structured logs. Balance cache logs include hit/miss/unavailable and latency; refresh twice within 20 seconds to demonstrate cache hits. Redis failure falls back to MongoDB, while readiness correctly becomes degraded.
-
-**WalletGuard accepts only public addresses. Wallet signing secrets are never requested, transmitted, or stored.** P2 requests Sepolia transaction signing through a connected browser wallet.
-
-### P2 API additions
-
-All endpoints below require an app access JWT.
-
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/v1/chains` | Supported networks, explorers and provider configuration status |
-| GET | `/api/v1/portfolio?source=live` | Real native balances and current quotes, independent of the default demo view |
-| POST | `/api/v1/approvals/check` | Live owner/token/spender allowance, risk reasons and Sepolia revoke calldata |
-| GET / POST | `/api/v1/accounting` | FIFO report / record manual trade |
-| DELETE | `/api/v1/accounting/{trade_id}` | Remove an owned trade if the remaining ledger stays valid |
-| GET | `/api/v1/accounting/export.csv` | Authenticated FIFO CSV download |
-
-## P1 judge walkthrough
-
-1. Sign in to the labelled demo; show the two wallets and three-chain fixture aggregation.
-2. Open browser Network tools and show `/remotes/portfolio/assets/remoteEntry.js` loading separately from the shell bundle.
-3. Add a public address, refresh, and remove it; register another account to show isolated watchlists.
-4. Show Swagger validation and JWT authorization.
-5. With real Compose running, show healthy database containers, run `python scripts/smoke_p1.py --restart`, and show cache hits/correlation IDs in BFF logs.
-
-Detailed actual results and remaining blockers: [docs/p1-verification.md](docs/p1-verification.md).
+This is a working, bounded hackathon implementation. Real-wallet/device steps,
+hosted CodeQL and the documented deployment/ERP designs are identified separately
+from checks actually executed.

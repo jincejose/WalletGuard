@@ -94,7 +94,9 @@ export default function Alerts({
             <option value="gas_below">Gas below (gwei)</option>
             <option value="price_above">Price above (USD)</option>
             <option value="price_below">Price below (USD)</option>
-            <option value="transfer">Assets move (ERC-20)</option>
+            <option value="transfer">
+              Assets move (native delta / ERC-20)
+            </option>
             <option value="risky_approval">Risk score at least</option>
           </select>
         </label>

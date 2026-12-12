@@ -164,7 +164,7 @@ class Runtime(MethodView):
     def get(self):
         return {
             "demo_mode": current_app.config["DEMO_MODE"],
-            "phase": "P4",
+            "phase": "P6",
             "walletconnect_project_id": current_app.config["WALLETCONNECT_PROJECT_ID"],
         }
 

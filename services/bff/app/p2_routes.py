@@ -98,7 +98,9 @@ class Accounting(MethodView):
             abort(422, message="This ledger supports up to 5000 manual trades.")
         trade = Trade(id=identifier(), user_id=get_jwt_identity(), **data)
         if any(
-            entry.occurred_at == trade.occurred_at and entry.chain_id == trade.chain_id
+            entry.occurred_at == trade.occurred_at
+            and entry.chain_id == trade.chain_id
+            and entry.token_address == trade.token_address
             for entry in trades
         ):
             abort(422, message="Use distinct timestamps for trades on the same network.")

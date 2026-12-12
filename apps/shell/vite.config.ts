@@ -20,7 +20,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': 'http://127.0.0.1:5000',
+      '/api': `http://127.0.0.1:${process.env.E2E_BFF_PORT ?? '5000'}`,
       '/remotes/portfolio': {
         target: 'http://127.0.0.1:4174',
       },
