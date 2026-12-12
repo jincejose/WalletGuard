@@ -27,8 +27,18 @@ def create_app(config=None):
         MONGO_URL=os.environ.get("MONGO_URL", "mongodb://localhost:27017"),
         MONGO_DATABASE="walletguard",
         REDIS_URL=os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
+        ETHEREUM_RPC_URL=os.environ.get("ETHEREUM_RPC_URL", ""),
+        POLYGON_RPC_URL=os.environ.get("POLYGON_RPC_URL", ""),
+        SEPOLIA_RPC_URL=os.environ.get("SEPOLIA_RPC_URL", ""),
+        COINGECKO_API_KEY=os.environ.get("COINGECKO_API_KEY", ""),
+        ETHERSCAN_API_KEY=os.environ.get("ETHERSCAN_API_KEY", ""),
+        BLOCKLISTED_CONTRACTS=[
+            address.strip().lower()
+            for address in os.environ.get("BLOCKLISTED_CONTRACTS", "").split(",")
+            if address.strip()
+        ],
         API_TITLE="WalletGuard BFF",
-        API_VERSION="0.1.0",
+        API_VERSION="0.2.0",
         OPENAPI_VERSION="3.0.3",
         OPENAPI_URL_PREFIX="/",
         OPENAPI_JSON_PATH="openapi.json",
@@ -69,12 +79,16 @@ def create_app(config=None):
     app.extensions["redis"] = redis_client
     setup_observability(app)
 
+    from .feature_routes import features
+    from .p2_routes import p2
     from .routes import auth, portfolio, wallets
     from .seed import seed_demo_command
 
     api.register_blueprint(auth)
     api.register_blueprint(wallets)
     api.register_blueprint(portfolio)
+    api.register_blueprint(p2)
+    api.register_blueprint(features)
     # flask-smorest's JWT decorators do not automatically document security schemes.
     api.spec.components.security_scheme(
         "bearerAuth", {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}

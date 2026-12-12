@@ -42,8 +42,12 @@ class HoldingSchema(Schema):
     chain = fields.String(required=True)
     symbol = fields.String(required=True)
     quantity = fields.String(required=True)
-    price_usd = fields.String(required=True)
-    value_usd = fields.String(required=True)
+    price_usd = fields.String(required=True, allow_none=True)
+    value_usd = fields.String(required=True, allow_none=True)
+    token_address = fields.String()
+    average_buy_price_usd = fields.String(allow_none=True)
+    net_profit_loss_usd = fields.String(allow_none=True)
+    accounting_coverage = fields.String()
 
 
 class PortfolioSchema(Schema):
@@ -53,8 +57,90 @@ class PortfolioSchema(Schema):
     simulated = fields.Boolean(required=True)
     as_of = fields.String(required=True)
     coverage = fields.String(required=True)
+    networks = fields.List(fields.Dict())
+    price_as_of = fields.String(allow_none=True)
+    total_is_partial = fields.Boolean()
 
 
 class RuntimeSchema(Schema):
     demo_mode = fields.Boolean(required=True)
     phase = fields.String(required=True)
+
+
+class SourceSchema(Schema):
+    source = fields.String(validate=validate.OneOf(["demo", "live"]))
+
+
+class ApprovalInputSchema(Schema):
+    wallet_id = fields.UUID(required=True)
+    chain_id = fields.Integer(required=True, validate=validate.OneOf([1, 137, 11155111]))
+    token = fields.String(required=True, validate=validate.Regexp(r"^0x[a-fA-F0-9]{40}$"))
+    spender = fields.String(required=True, validate=validate.Regexp(r"^0x[a-fA-F0-9]{40}$"))
+
+
+class TradeInputSchema(Schema):
+    token_address = fields.String(
+        load_default="native", validate=validate.Regexp(r"^(native|0x[a-fA-F0-9]{40})$")
+    )
+    chain_id = fields.Integer(required=True, validate=validate.OneOf([1, 137]))
+    side = fields.String(required=True, validate=validate.OneOf(["buy", "sell"]))
+    quantity = fields.String(
+        required=True, validate=validate.Regexp(r"^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,18})?$")
+    )
+    total_usd = fields.String(
+        required=True, validate=validate.Regexp(r"^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,18})?$")
+    )
+    fee_usd = fields.String(
+        load_default="0", validate=validate.Regexp(r"^(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,18})?$")
+    )
+    occurred_at = fields.AwareDateTime(required=True)
+
+
+class ChainsSchema(Schema):
+    chains = fields.List(fields.Dict(), required=True)
+
+
+class AccountingSchema(Schema):
+    method = fields.String()
+    currency = fields.String()
+    trades = fields.List(fields.Dict())
+    summary = fields.List(fields.Dict())
+    coverage = fields.String()
+
+
+class ApprovalSchema(Schema):
+    chain_id = fields.Integer()
+    owner = fields.String()
+    token = fields.String()
+    spender = fields.String()
+    allowance_raw = fields.String()
+    risk = fields.String()
+    reasons = fields.List(fields.String())
+    block_number = fields.Integer()
+    checked_at = fields.String()
+    revoke_transaction = fields.Dict(allow_none=True)
+    coverage = fields.String()
+    risk_score = fields.Integer()
+    verification_status = fields.String()
+    blocklisted = fields.Boolean()
+    simulated = fields.Boolean()
+
+
+class DiscoverySchema(Schema):
+    wallet_id = fields.UUID(required=True)
+    chain_id = fields.Integer(required=True, validate=validate.OneOf([1, 137, 11155111]))
+    from_block = fields.Integer(load_default=None, allow_none=True, validate=validate.Range(min=0))
+    source = fields.String(load_default="live", validate=validate.OneOf(["live", "demo"]))
+
+
+class TokenInputSchema(Schema):
+    chain_id = fields.Integer(required=True, validate=validate.OneOf([1, 137, 11155111]))
+    address = fields.String(required=True, validate=validate.Regexp(r"^0x[a-fA-F0-9]{40}$"))
+
+
+class TaxYearSchema(Schema):
+    year = fields.Integer(required=True, validate=validate.Range(min=1970, max=2100))
+
+
+class ObjectSchema(Schema):
+    data = fields.Raw(required=True)

@@ -38,6 +38,8 @@ def main():
         )
         with urlopen(req, timeout=10) as response:
             raw = response.read()
+            if not raw:
+                return None
             if "application/json" in response.headers.get("Content-Type", ""):
                 return json.loads(raw)
             return raw
@@ -80,11 +82,11 @@ def main():
             )
         )
     assert len(request("/api/v1/wallets", token=token)) == 2
-    snapshot = request("/api/v1/portfolio", token=token)
+    snapshot = request("/api/v1/portfolio?source=demo", token=token)
     if request("/api/v1/runtime")["demo_mode"]:
         assert snapshot["simulated"] is True
         assert Decimal(snapshot["total_value_usd"]) == Decimal("3840")
-    request("/api/v1/portfolio", token=token)
+    request("/api/v1/portfolio?source=demo", token=token)
     print(
         "PASS: registration, JWT, MySQL wallets and Mongo-backed portfolio through Redis cache"
     )
@@ -117,7 +119,7 @@ def main():
             cwd=ROOT,
             check=True,
         )
-        restored = request("/api/v1/portfolio", token=token)
+        restored = request("/api/v1/portfolio?source=demo", token=token)
         assert restored["holdings"] == snapshot["holdings"]
         print("PASS: account, wallets and Mongo snapshots survive container restarts")
 

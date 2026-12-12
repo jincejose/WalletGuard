@@ -27,3 +27,40 @@ class Wallet(db.Model):
     user_id = db.Column(db.String(36), db.ForeignKey("users.id"), nullable=False, index=True)
     address = db.Column(db.String(42), nullable=False)
     label = db.Column(db.String(80), nullable=False)
+
+
+class Trade(db.Model):
+    __tablename__ = "trades"
+
+    id = db.Column(db.String(36), primary_key=True, default=identifier)
+    user_id = db.Column(db.String(36), db.ForeignKey("users.id"), nullable=False, index=True)
+    chain_id = db.Column(db.Integer, nullable=False)
+    side = db.Column(db.String(4), nullable=False)
+    # Exact user-entered decimal strings avoid SQLite float conversion in local tests.
+    quantity = db.Column(db.String(60), nullable=False)
+    total_usd = db.Column(db.String(60), nullable=False)
+    fee_usd = db.Column(db.String(60), nullable=False)
+    occurred_at = db.Column(db.DateTime, nullable=False)
+    token_address = db.Column(
+        db.String(42), nullable=False, default="native", server_default="native"
+    )
+
+
+class WatchedToken(db.Model):
+    __tablename__ = "watched_tokens"
+    __table_args__ = (UniqueConstraint("user_id", "chain_id", "address", name="uq_token_owner"),)
+    id = db.Column(db.String(36), primary_key=True, default=identifier)
+    user_id = db.Column(db.String(36), db.ForeignKey("users.id"), nullable=False, index=True)
+    chain_id = db.Column(db.Integer, nullable=False)
+    address = db.Column(db.String(42), nullable=False)
+    symbol = db.Column(db.String(32), nullable=False)
+    decimals = db.Column(db.Integer, nullable=False)
+
+
+class TaxExport(db.Model):
+    __tablename__ = "tax_exports"
+    id = db.Column(db.String(36), primary_key=True, default=identifier)
+    user_id = db.Column(db.String(36), db.ForeignKey("users.id"), nullable=False, index=True)
+    year = db.Column(db.Integer, nullable=False)
+    payload = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)

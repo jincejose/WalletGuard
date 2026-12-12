@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from flask import current_app
 from flask.views import MethodView
@@ -13,15 +13,19 @@ from flask_smorest import Blueprint, abort
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from .accounting import enrich_holdings
 from .cache import cached
+from .chains import live_snapshot
 from .extensions import db
-from .models import User, Wallet
+from .models import Trade, User, Wallet
+from .portfolio_features import tokens_for
 from .schemas import (
     LoginSchema,
     PortfolioSchema,
     RegistrationSchema,
     RuntimeSchema,
     SessionSchema,
+    SourceSchema,
     UserSchema,
     WalletInputSchema,
     WalletSchema,
@@ -117,6 +121,13 @@ class WalletList(MethodView):
         label = data["label"].strip()
         if not label:
             abort(422, message="Wallet label must not be blank.")
+        if (
+            len(
+                db.session.scalars(db.select(Wallet.id).filter_by(user_id=get_jwt_identity())).all()
+            )
+            >= 20
+        ):
+            abort(422, message="A watchlist supports up to 20 wallets.")
         wallet = Wallet(user_id=get_jwt_identity(), address=data["address"].lower(), label=label)
         db.session.add(wallet)
         try:
@@ -151,22 +162,59 @@ class Runtime(MethodView):
     @portfolio.doc(security=[])
     @portfolio.response(200, RuntimeSchema)
     def get(self):
-        return {"demo_mode": current_app.config["DEMO_MODE"], "phase": "P1"}
+        return {"demo_mode": current_app.config["DEMO_MODE"], "phase": "P2"}
 
 
 @portfolio.route("/portfolio")
 class Portfolio(MethodView):
     @jwt_required()
+    @portfolio.arguments(SourceSchema, location="query")
     @portfolio.response(200, PortfolioSchema)
-    def get(self):
+    def get(self, query):
         owned = db.session.scalars(
             db.select(Wallet)
             .filter_by(user_id=get_jwt_identity())
             .order_by(Wallet.label, Wallet.id)
         ).all()
         aggregated = {}
-        demo = current_app.config["DEMO_MODE"]
-        # P1 deliberately has no live RPC provider. Never present fixtures as live data.
+        demo = query.get("source", "live") == "demo"
+        if demo and not current_app.config["DEMO_MODE"]:
+            abort(422, message="Demo data is disabled on this server.")
+        if not demo:
+            snapshot = live_snapshot(
+                [wallet.address for wallet in owned], tokens_for(get_jwt_identity())
+            )
+            enrich_holdings(
+                snapshot["holdings"],
+                db.session.scalars(db.select(Trade).filter_by(user_id=get_jwt_identity())).all(),
+            )
+            partial = any(item["status"] != "ok" for item in snapshot["networks"]) or any(
+                item["price_usd"] is None for item in snapshot["holdings"]
+            )
+            with localcontext() as ctx:
+                ctx.prec = 100
+                total = sum(
+                    (
+                        Decimal(entry["value_usd"])
+                        for entry in snapshot["holdings"]
+                        if entry["value_usd"] is not None
+                    ),
+                    Decimal(0),
+                )
+            return {
+                **snapshot,
+                "wallets": owned,
+                "total_value_usd": str(total),
+                "simulated": False,
+                "total_is_partial": partial,
+                "coverage": (
+                    "Native ETH/POL plus catalog and custom watched ERC-20 balances. "
+                    "NFT/DeFi and unknown tokens are outside this coverage. Missing data is "
+                    "unavailable, not zero. Sepolia has "
+                    "no monetary value. Quotes may be cached for 60 seconds; balances for "
+                    "20 seconds."
+                ),
+            }
         if demo:
             for wallet in owned:
                 entries = cached(
@@ -186,7 +234,17 @@ class Portfolio(MethodView):
         ):
             value = entry["quantity"] * Decimal(entry["price_usd"])
             total += value
-            holdings.append({**entry, "quantity": str(entry["quantity"]), "value_usd": str(value)})
+            avg = Decimal(entry["price_usd"]) * Decimal("0.8")
+            holdings.append(
+                {
+                    **entry,
+                    "quantity": str(entry["quantity"]),
+                    "value_usd": str(value),
+                    "average_buy_price_usd": str(avg),
+                    "net_profit_loss_usd": str(value - avg * entry["quantity"]),
+                    "accounting_coverage": "Simulated weighted-average acquisition basis.",
+                }
+            )
         return {
             "wallets": owned,
             "holdings": holdings,

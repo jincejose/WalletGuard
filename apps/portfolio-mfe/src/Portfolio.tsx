@@ -4,10 +4,13 @@ import type {
   PortfolioProps,
 } from '@walletguard/contracts';
 
-const usd = (value: string) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
-    Number(value),
-  );
+const usd = (value: string | null) =>
+  value === null
+    ? 'Unavailable'
+    : new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+      }).format(Number(value));
 
 export default function Portfolio({ request, demoMode }: PortfolioProps) {
   const [data, setData] = useState<PortfolioData | null>(null);
@@ -15,17 +18,22 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
   const [busy, setBusy] = useState(false);
   const [label, setLabel] = useState('');
   const [address, setAddress] = useState('');
+  const [source, setSource] = useState('live');
+  const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
+    setLoading(true);
     try {
-      setData(await request<PortfolioData>('/portfolio'));
+      setData(await request<PortfolioData>(`/portfolio?source=${source}`));
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Unable to load portfolio.',
       );
+    } finally {
+      setLoading(false);
     }
-  }, [request]);
+  }, [request, source]);
 
   useEffect(() => {
     void load();
@@ -68,21 +76,41 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
   }
 
   return (
-    <div data-testid="portfolio-remote">
+    <div data-testid="portfolio-remote" id="portfolio">
       <section className="page-heading">
         <div>
           <div className="eyebrow">YOUR ONCHAIN OVERVIEW</div>
           <h1>Portfolio</h1>
           <p className="muted">A little clarity across all your wallets.</p>
         </div>
-        <button className="secondary" onClick={() => void load()}>
+        <button
+          className="secondary"
+          disabled={loading}
+          onClick={() => void load()}
+        >
           ↻ Refresh
         </button>
       </section>
-      {demoMode && (
+      <label className="source-picker">
+        Portfolio data source
+        <select
+          value={source}
+          disabled={loading}
+          onChange={(event) => {
+            setData(null);
+            setSource(event.target.value);
+          }}
+        >
+          <option value="live">Live blockchain — coins & watched tokens</option>
+          {demoMode && (
+            <option value="demo">Offline demo — simulated fixtures</option>
+          )}
+        </select>
+      </label>
+      {source === 'demo' && (
         <div className="notice">
-          <strong>Demo workspace · Simulated data.</strong> No live balances or
-          transactions. Add public addresses to try the watch-only flow.
+          <strong>Demo workspace · Simulated data.</strong> This portfolio view
+          uses fixtures. Select live blockchain data to read native coins.
         </div>
       )}
       {error && (
@@ -98,12 +126,16 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
         <>
           <section className="summary-grid" aria-label="Portfolio summary">
             <div className="panel featured">
-              <div className="metric-label">TOTAL PORTFOLIO VALUE</div>
+              <div className="metric-label">
+                {data.total_is_partial
+                  ? 'PRICED SUBTOTAL · INCOMPLETE'
+                  : 'TOTAL PORTFOLIO VALUE'}
+              </div>
               <div className="metric-value">{usd(data.total_value_usd)}</div>
               <div className="metric-foot">
                 {data.simulated
                   ? 'Synthetic snapshot · USD'
-                  : 'Live balances unavailable in P1'}
+                  : 'Live native + watched ERC-20 assets · USD'}
               </div>
             </div>
             <div className="panel">
@@ -117,8 +149,11 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
               <div className="metric-label">NETWORKS WITH ASSETS</div>
               <div className="metric-value">
                 {String(
-                  new Set(data.holdings.map((holding) => holding.chain_id))
-                    .size,
+                  new Set(
+                    data.holdings
+                      .filter((holding) => Number(holding.quantity) > 0)
+                      .map((holding) => holding.chain_id),
+                  ).size,
                 ).padStart(2, '0')}
               </div>
               <div className="metric-foot">Includes Sepolia testnet</div>
@@ -139,11 +174,15 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
                         <th>Balance</th>
                         <th>Price</th>
                         <th>Value</th>
+                        <th>Average buy</th>
+                        <th>Net P/L</th>
                       </tr>
                     </thead>
                     <tbody>
                       {data.holdings.map((holding) => (
-                        <tr key={`${holding.chain_id}:${holding.symbol}`}>
+                        <tr
+                          key={`${holding.chain_id}:${holding.token_address ?? holding.symbol}`}
+                        >
                           <td>
                             <div className="token-cell">
                               <span
@@ -162,6 +201,12 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
                           <td>
                             <strong>{usd(holding.value_usd)}</strong>
                           </td>
+                          <td title={holding.accounting_coverage}>
+                            {usd(holding.average_buy_price_usd ?? null)}
+                          </td>
+                          <td title={holding.accounting_coverage}>
+                            {usd(holding.net_profit_loss_usd ?? null)}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -174,9 +219,18 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
               )}
               <p className="table-note">{data.coverage}</p>
               <p className="table-note">
-                Average buy price, profit/loss and tax reporting are scheduled
-                for P2.
+                Balance snapshot: {data.as_of}
+                {data.price_as_of ? ` · Quotes: ${data.price_as_of}` : ''}
               </p>
+              {data.networks?.map((network) => (
+                <p className="table-note" key={network.chain_id}>
+                  {network.chain}: {network.status}{' '}
+                  {network.block_number !== null
+                    ? `· block ${network.block_number}`
+                    : ''}{' '}
+                  · {network.detail}
+                </p>
+              ))}
             </div>
             <div className="panel">
               <div className="section-header">

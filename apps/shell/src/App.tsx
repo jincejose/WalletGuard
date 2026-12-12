@@ -9,6 +9,10 @@ import {
   type ReactNode,
 } from 'react';
 import type { RuntimeInfo, Session } from '@walletguard/contracts';
+import WalletTools from './WalletTools';
+import Accounting from './Accounting';
+import TokenTools from './TokenTools';
+import TaxReports from './TaxReports';
 
 const Portfolio = lazy(() => import('portfolio/Portfolio'));
 
@@ -55,6 +59,7 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [watchlistRevision, setWatchlistRevision] = useState(0);
 
   useEffect(() => {
     jsonRequest<RuntimeInfo>('/runtime')
@@ -80,7 +85,9 @@ export default function App() {
         throw new Error('Session expired.');
       }
       if (response.status === 204) return undefined as T;
-      const payload = await response.json();
+      const payload = response.headers.get('Content-Type')?.includes('text/csv')
+        ? await response.text()
+        : await response.json();
       if (!response.ok) {
         throw new Error(
           `${payload.message ?? 'Request failed'}${payload.correlation_id ? ` (reference ${payload.correlation_id})` : ''}`,
@@ -124,13 +131,16 @@ export default function App() {
         </a>
         <div className="nav-label">WORKSPACE</div>
         <nav aria-label="Main navigation">
-          <span className="nav-item active" aria-current="page">
+          <a href="#portfolio" className="nav-item active" aria-current="page">
             ◈ <span>Portfolio</span>
-          </span>
-          <span className="nav-item unavailable">
+          </a>
+          <a className="nav-item" href="#approval-guard">
             ◇ <span>Approval Guard</span>
             <small>P2</small>
-          </span>
+          </a>
+          <a className="nav-item" href="#accounting">
+            ▤ <span>Accounting</span>
+          </a>
           <span className="nav-item unavailable">
             ◎ <span>Alerts</span>
             <small>P3</small>
@@ -141,7 +151,7 @@ export default function App() {
           <p>Public addresses only. Your wallet stays in your control.</p>
         </div>
         <div className="sidebar-footer">
-          BUILD 0.1 <span>PHASE ONE</span>
+          BUILD 0.2 <span>PHASE TWO</span>
         </div>
       </aside>
 
@@ -154,8 +164,8 @@ export default function App() {
             {runtime && (
               <span className="badge">
                 {runtime.demo_mode
-                  ? 'SIMULATED DATA'
-                  : 'LIVE DATA UNAVAILABLE · P1'}
+                  ? 'DEMO + LIVE READS'
+                  : 'LIVE NATIVE COINS · P2'}
               </span>
             )}
             {session && (
@@ -191,9 +201,9 @@ export default function App() {
                   <span>Sepolia</span>
                 </div>
                 <div className="scope-note">
-                  P1 preview: authentication, watch-only wallets and a federated
-                  portfolio. Approval protection and alerts arrive in the next
-                  phases.
+                  Connect your browser wallet, read live native balances, check
+                  token allowances and track acquisition costs with FIFO
+                  exports.
                 </div>
               </section>
               <section className="panel login-panel">
@@ -279,20 +289,37 @@ export default function App() {
               </section>
             </div>
           ) : (
-            <RemoteBoundary>
-              <Suspense
-                fallback={
-                  <section className="panel" role="status">
-                    Loading portfolio module…
-                  </section>
+            <>
+              <WalletTools
+                demoMode={runtime?.demo_mode ?? false}
+                request={request}
+                onWatchlistChange={() =>
+                  setWatchlistRevision((value) => value + 1)
                 }
-              >
-                <Portfolio
-                  request={request}
-                  demoMode={runtime?.demo_mode ?? false}
-                />
-              </Suspense>
-            </RemoteBoundary>
+              />
+              <RemoteBoundary>
+                <Suspense
+                  fallback={
+                    <section className="panel" role="status">
+                      Loading portfolio module…
+                    </section>
+                  }
+                >
+                  <Portfolio
+                    key={watchlistRevision}
+                    request={request}
+                    demoMode={runtime?.demo_mode ?? false}
+                  />
+                </Suspense>
+              </RemoteBoundary>
+              <TokenTools
+                request={request}
+                demoMode={runtime?.demo_mode ?? false}
+                onChange={() => setWatchlistRevision((value) => value + 1)}
+              />
+              <Accounting request={request} />
+              <TaxReports request={request} />
+            </>
           )}
         </main>
         <footer className="page-footer">

@@ -34,8 +34,9 @@ Environment: Windows, Node 26.15.0, Python 3.14.3, Docker CLI 29.10.1, Compose 5
 - Shell could start before the remote was available. Added readiness gating.
 - Relative remote base generated duplicate `assets/assets` paths. Set an explicit gateway mount path and aligned development proxying.
 - Demo CLI seeding required a Flask application-context wrapper; fixed and added CLI/idempotency coverage.
+- Real-container smoke cleanup tried to decode an empty successful DELETE response as JSON. The HTTP helper now returns `None` for empty bodies; the complete restart smoke check subsequently passed.
 
-## Real-container blocker
+## Initial real-container blocker (resolved)
 
 Docker Desktop is installed at `%LOCALAPPDATA%\Programs\DockerDesktop`, and its processes are running. It was initially missing from the terminal PATH. Docker CLI and Compose configuration validation work through the full executable path.
 
@@ -53,4 +54,27 @@ Remove-Item Env:E2E_BASE_URL
 
 Pytest/default Playwright use SQLite + mongomock + fakeredis. Their success is **not** evidence that the real database containers work. The smoke script is prepared but has not been run against containers.
 
-P1 cannot be declared fully integration-verified until those container checks pass. P2 has not started.
+## Real-container verification completed — December 12, 2026
+
+Firmware virtualization and the Windows hypervisor were available on resumption. WSL 3.0.5.0 was installed. Docker Desktop initially reported `starting`, then the Linux engine responded with server version 29.10.1. No firmware or Windows feature changes were made during this verification session.
+
+| Check | Result |
+|---|---|
+| `docker compose up --build --detach --wait --wait-timeout 180` | Passed; built the Python 3.12 BFF and Node 22/Nginx frontend images and started all five healthy services |
+| `.venv\Scripts\python.exe scripts/smoke_p1.py --restart` | Passed after fixing empty-response parsing; real MySQL/MongoDB/Redis readiness, gateway assets, registration/JWT, wallet CRUD, portfolio and persistence across database/BFF restarts |
+| MongoDB cold read after restart | Passed; smoke script deletes the two Redis balance keys before comparing restored holdings |
+| `$env:E2E_BASE_URL = 'http://127.0.0.1:8080'; npm run test:e2e` | 2 passed against the Compose Nginx gateway: federated demo/watchlist workflow and mobile registration/empty state |
+| `.venv\Scripts\python.exe -m pytest services/bff/tests -q` | 11 passed; these remain mock/SQLite tests, separate from the real integration checks above |
+| Ruff check and format check for BFF, migrations, tests and scripts | Passed; 14 files already formatted |
+| `docker compose ps` and BFF logs | All five services healthy; Gunicorn startup, Redis cache hits/misses and request correlation IDs observed |
+
+The first restart smoke attempt verified persistence but failed during cleanup because of the HTTP-helper defect described above. The subsequent full run passed, including wallet removal. The first failed attempt left its unique smoke account and remaining test wallet in the local database; the successful run cleaned up its own wallets. No volumes were deleted. Compose remains running at http://localhost:8080.
+
+P1 is now real-container integration-verified. P2 has not started.
+
+### Judge demo
+
+1. Open http://localhost:8080, click **Fill demo credentials**, and sign in. Show the simulated $3,840 portfolio and two wallets.
+2. Show `/remotes/portfolio/assets/remoteEntry.js` in browser Network tools; add and remove a public address.
+3. Open http://localhost:8080/docs for JWT/API validation and http://localhost:8080/health/ready for dependency readiness.
+4. Show `docker compose ps`, run `python scripts/smoke_p1.py --restart`, then show cache hits/misses and correlation IDs with `docker compose logs bff`.

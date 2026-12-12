@@ -498,6 +498,61 @@ th:last-child {
   background: none;
   font-size: 10px;
 }
+.p2-panel {
+  margin-bottom: 24px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.p2-panel h2 {
+  font-size: 20px;
+}
+.p2-panel p,
+.p2-panel li {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.p2-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  margin: 16px 0;
+}
+.p2-actions label {
+  min-width: 0;
+  max-width: 100%;
+}
+.p2-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+  margin: 20px 0;
+  align-items: end;
+}
+.p2-form label {
+  min-width: 0;
+}
+.p2-form input {
+  margin-bottom: 0;
+}
+select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  padding: 11px;
+  border: 1px solid #dce4ed;
+  border-radius: 7px;
+  background: #fff;
+  color: #243b53;
+  margin-top: 7px;
+}
+.source-picker {
+  max-width: 380px;
+  margin-bottom: 20px;
+}
+.dapp-links {
+  margin: 20px 0;
+}
 .wallet-form {
   margin-top: 22px;
   padding-top: 20px;

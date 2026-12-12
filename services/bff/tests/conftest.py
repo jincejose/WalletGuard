@@ -17,6 +17,9 @@ def app(tmp_path):
             "MONGO_CLIENT": mongomock.MongoClient(),
             "REDIS_CLIENT": fakeredis.FakeRedis(decode_responses=True),
             "DEMO_MODE": True,
+            "ETHEREUM_RPC_URL": "",
+            "POLYGON_RPC_URL": "",
+            "SEPOLIA_RPC_URL": "",
         }
     )
     with application.app_context():

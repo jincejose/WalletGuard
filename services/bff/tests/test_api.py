@@ -94,21 +94,27 @@ def test_seed_aggregation_cache_and_immediate_membership_changes(app, client, ca
         json={"email": "demo@walletguard.local", "password": "WalletGuard-Demo-2026!"},
     )
     headers = {"Authorization": f"Bearer {login.json['access_token']}"}
-    first = client.get("/api/v1/portfolio", headers=headers)
+    first = client.get("/api/v1/portfolio?source=demo", headers=headers)
     assert first.status_code == 200
     assert first.json["simulated"] is True
     assert len(first.json["wallets"]) == 2
     assert Decimal(first.json["total_value_usd"]) == Decimal("3840")
     assert {entry["chain_id"] for entry in first.json["holdings"]} == {1, 137, 11155111}
     assert (
-        client.get("/api/v1/portfolio", headers=headers).json["holdings"] == first.json["holdings"]
+        client.get("/api/v1/portfolio?source=demo", headers=headers).json["holdings"]
+        == first.json["holdings"]
     )
     assert any(getattr(record, "data", {}).get("result") == "miss" for record in caplog.records)
     assert any(getattr(record, "data", {}).get("result") == "hit" for record in caplog.records)
     assert 0 < app.extensions["redis"].ttl(f"balances:demo:v1:{DEMO_ADDRESSES[0]}") <= 20
     client.delete(f"/api/v1/wallets/{first.json['wallets'][0]['id']}", headers=headers)
-    assert len(client.get("/api/v1/portfolio", headers=headers).json["wallets"]) == 1
-    assert Decimal(client.get("/api/v1/portfolio", headers=headers).json["total_value_usd"]) < 3840
+    assert len(client.get("/api/v1/portfolio?source=demo", headers=headers).json["wallets"]) == 1
+    assert (
+        Decimal(
+            client.get("/api/v1/portfolio?source=demo", headers=headers).json["total_value_usd"]
+        )
+        < 3840
+    )
 
 
 def test_cache_outage_falls_back_to_mongo(app, client, headers, monkeypatch):

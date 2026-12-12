@@ -20,8 +20,12 @@ export interface Holding {
   chain: string;
   symbol: string;
   quantity: string;
-  price_usd: string;
-  value_usd: string;
+  price_usd: string | null;
+  value_usd: string | null;
+  token_address?: string;
+  average_buy_price_usd?: string | null;
+  net_profit_loss_usd?: string | null;
+  accounting_coverage?: string;
 }
 
 export interface Portfolio {
@@ -31,6 +35,16 @@ export interface Portfolio {
   simulated: boolean;
   as_of: string;
   coverage: string;
+  total_is_partial?: boolean;
+  networks?: {
+    chain_id: number;
+    chain: string;
+    status: string;
+    detail: string;
+    block_number: number | null;
+    as_of: string;
+  }[];
+  price_as_of?: string | null;
 }
 
 export interface RuntimeInfo {
@@ -41,4 +55,52 @@ export interface RuntimeInfo {
 export interface PortfolioProps {
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
   demoMode: boolean;
+}
+
+export type ApiRequest = PortfolioProps['request'];
+
+export interface AccountingReport {
+  method: string;
+  coverage: string;
+  trades: {
+    id: string;
+    chain_id: number;
+    side: string;
+    quantity: string;
+    total_usd: string;
+    fee_usd: string;
+    occurred_at: string;
+    cost_basis_usd: string | null;
+    realized_gain_usd: string | null;
+  }[];
+  summary: {
+    chain_id: number;
+    quantity: string;
+    remaining_cost_usd: string;
+    average_buy_price_usd: string | null;
+    realized_gain_usd: string;
+  }[];
+}
+
+export interface ApprovalReport {
+  risk_score?: number;
+  verification_status?: string;
+  simulated?: boolean;
+  chain_id: number;
+  owner: string;
+  token: string;
+  spender: string;
+  allowance_raw: string;
+  risk: string;
+  reasons: string[];
+  block_number: number;
+  checked_at: string;
+  coverage: string;
+  revoke_transaction: {
+    from: string;
+    to: string;
+    chainId: string;
+    value: string;
+    data: string;
+  } | null;
 }

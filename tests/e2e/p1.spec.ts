@@ -21,6 +21,10 @@ test('real federated remote: login, aggregate, add, remove and logout', async ({
   await page.getByRole('button', { name: 'Sign in →', exact: true }).click();
   await remoteEntry;
   await expect(page.getByTestId('portfolio-remote')).toBeVisible();
+  await expect(page.getByLabel('Portfolio data source')).toBeEnabled({
+    timeout: 45000,
+  });
+  await page.getByLabel('Portfolio data source').selectOption('demo');
   await expect(page.getByText('$3,840.00').first()).toBeVisible();
   await expect(
     page.getByText('Simulated data.', { exact: false }).first(),
@@ -35,7 +39,7 @@ test('real federated remote: login, aggregate, add, remove and logout', async ({
   await expect(
     page.getByText('Browser test wallet', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: '↻ Refresh', exact: true }).click();
   await expect(
     page.getByText('Browser test wallet', { exact: true }),
   ).toBeVisible();

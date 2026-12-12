@@ -63,6 +63,12 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       DEMO_EMAIL: ${DEMO_EMAIL:-demo@walletguard.local}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-WalletGuard-Demo-2026!}
+      ETHEREUM_RPC_URL: ${ETHEREUM_RPC_URL:-https://ethereum-rpc.publicnode.com}
+      POLYGON_RPC_URL: ${POLYGON_RPC_URL:-https://polygon-bor-rpc.publicnode.com}
+      SEPOLIA_RPC_URL: ${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+      COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+      ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
+      BLOCKLISTED_CONTRACTS: ${BLOCKLISTED_CONTRACTS:-}
     ports:
       - "127.0.0.1:5000:5000"
     depends_on:
