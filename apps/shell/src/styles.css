@@ -684,6 +684,21 @@ select {
   }
   .header-actions {
     gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .header-actions button {
+    max-width: 170px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .topbar {
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+    padding-bottom: 12px;
   }
   main {
     padding: 25px 18px;

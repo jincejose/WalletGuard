@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   ApiRequest,
   ApprovalReport,
@@ -8,9 +8,10 @@ import {
   accountsFrom,
   networks,
   sendSepolia,
+  mobileWallet,
   walletError,
   type EvmProvider,
-} from './wallet';
+} from '@walletguard/wallet';
 import ApprovalDiscovery from './ApprovalDiscovery';
 
 interface ProviderChoice {
@@ -23,10 +24,12 @@ export default function WalletTools({
   request,
   onWatchlistChange,
   demoMode,
+  walletConnectProjectId,
 }: {
   request: ApiRequest;
   onWatchlistChange: () => void;
   demoMode: boolean;
+  walletConnectProjectId?: string;
 }) {
   const [choices, setChoices] = useState<ProviderChoice[]>([]);
   const [selected, setSelected] = useState('');
@@ -40,6 +43,10 @@ export default function WalletTools({
   const [hash, setHash] = useState('');
   const [report, setReport] = useState<ApprovalReport | null>(null);
   const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [pairing, setPairing] = useState<{ uri: string; image: string } | null>(
+    null,
+  );
+  const pairingController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const announce = (event: Event) => {
@@ -143,6 +150,25 @@ export default function WalletTools({
     setChain(String(chainId));
     setReport(null);
     setHash('');
+  }
+
+  async function connectMobile() {
+    if (!walletConnectProjectId)
+      throw new Error(
+        'Configure WALLETCONNECT_PROJECT_ID on the server for QR/mobile connection.',
+      );
+    const controller = new AbortController();
+    pairingController.current = controller;
+    const next = await mobileWallet(
+      walletConnectProjectId,
+      (uri, image) => setPairing({ uri, image }),
+      controller.signal,
+    ).finally(() => setPairing(null));
+    setProvider(next);
+    setAccount(
+      accountsFrom(await next.request({ method: 'eth_accounts' }))[0] ?? '',
+    );
+    setChain(String(await next.request({ method: 'eth_chainId' })));
   }
 
   async function switchChain() {
@@ -319,6 +345,9 @@ export default function WalletTools({
           <button
             disabled={busy}
             onClick={() => {
+              void provider
+                ?.disconnect?.()
+                .catch((cause) => setError(walletError(cause)));
               setProvider(null);
               setAccount('');
               setChain('');
@@ -333,6 +362,33 @@ export default function WalletTools({
           </button>
         )}
       </div>
+      {!account && (
+        <button
+          className="secondary"
+          disabled={busy}
+          onClick={() => void action(connectMobile)}
+        >
+          Connect with WalletConnect (QR/mobile)
+        </button>
+      )}
+      {pairing && (
+        <div role="dialog" aria-label="WalletConnect pairing">
+          <img
+            src={pairing.image}
+            width="240"
+            height="240"
+            alt="Scan with your WalletConnect-compatible wallet"
+          />
+          <p>
+            <a href={`metamask://wc?uri=${encodeURIComponent(pairing.uri)}`}>
+              Open MetaMask on this device
+            </a>
+          </p>
+          <button onClick={() => pairingController.current?.abort()}>
+            Cancel WalletConnect
+          </button>
+        </div>
+      )}
       {!choices.length && (
         <p>
           No injected wallet detected. Install{' '}

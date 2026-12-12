@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { AlertNotification, AlertsProps } from '@walletguard/contracts';
-import { walletError } from './wallet';
+import { walletError } from '@walletguard/wallet';
 
 interface Rule {
   id: string;

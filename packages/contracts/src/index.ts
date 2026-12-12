@@ -50,6 +50,7 @@ export interface Portfolio {
 export interface RuntimeInfo {
   demo_mode: boolean;
   phase: string;
+  walletconnect_project_id?: string;
 }
 
 export interface PortfolioProps {

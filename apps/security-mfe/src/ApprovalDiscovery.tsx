@@ -4,7 +4,7 @@ import type {
   ApprovalReport,
   Wallet,
 } from '@walletguard/contracts';
-import { networks, walletError } from './wallet';
+import { networks, walletError } from '@walletguard/wallet';
 
 export default function ApprovalDiscovery({
   request,

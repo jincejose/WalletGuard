@@ -162,7 +162,11 @@ class Runtime(MethodView):
     @portfolio.doc(security=[])
     @portfolio.response(200, RuntimeSchema)
     def get(self):
-        return {"demo_mode": current_app.config["DEMO_MODE"], "phase": "P2"}
+        return {
+            "demo_mode": current_app.config["DEMO_MODE"],
+            "phase": "P4",
+            "walletconnect_project_id": current_app.config["WALLETCONNECT_PROJECT_ID"],
+        }
 
 
 @portfolio.route("/portfolio")

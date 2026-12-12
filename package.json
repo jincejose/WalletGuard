@@ -10,9 +10,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "concurrently -k -n portfolio,shell \"npm run dev -w @walletguard/portfolio-mfe\" \"wait-on http-get://127.0.0.1:4174/remotes/portfolio/assets/remoteEntry.js && npm run dev -w @walletguard/shell\"",
-    "build": "npm run build -w @walletguard/portfolio-mfe && npm run build -w @walletguard/shell",
-    "preview": "concurrently -k -n portfolio,shell \"npm run preview -w @walletguard/portfolio-mfe\" \"wait-on http-get://127.0.0.1:4174/remotes/portfolio/assets/remoteEntry.js && npm run preview -w @walletguard/shell\"",
+    "dev": "concurrently -k -n portfolio,security,alerts,shell \"npm run dev -w @walletguard/portfolio-mfe\" \"npm run dev -w @walletguard/security-mfe\" \"npm run dev -w @walletguard/alerts-mfe\" \"wait-on http-get://127.0.0.1:4174/remotes/portfolio/assets/remoteEntry.js http-get://127.0.0.1:4175/remotes/security/assets/remoteEntry.js http-get://127.0.0.1:4176/remotes/alerts/assets/remoteEntry.js && npm run dev -w @walletguard/shell\"",
+    "build": "npm run build -w @walletguard/portfolio-mfe && npm run build -w @walletguard/security-mfe && npm run build -w @walletguard/alerts-mfe && npm run build -w @walletguard/shell",
+    "preview": "concurrently -k \"npm run preview -w @walletguard/portfolio-mfe\" \"npm run preview -w @walletguard/security-mfe\" \"npm run preview -w @walletguard/alerts-mfe\" \"wait-on http-get://127.0.0.1:4174/remotes/portfolio/assets/remoteEntry.js http-get://127.0.0.1:4175/remotes/security/assets/remoteEntry.js http-get://127.0.0.1:4176/remotes/alerts/assets/remoteEntry.js && npm run preview -w @walletguard/shell\"",
+    "mobile:bundle": "npm run build && node scripts/bundle-mobile.mjs",
+    "mobile:sync": "npm run mobile:bundle && npm exec -w @walletguard/shell -- cap sync",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint apps packages tests && prettier --check apps packages tests package.json",
     "format": "prettier --write apps packages tests package.json",
@@ -22,6 +24,8 @@
     "@eslint/js": "^9.39.0",
     "@playwright/test": "^1.58.0",
     "@types/node": "^22.19.0",
+    "@types/qrcode": "^1.5.5",
+    "@capacitor/cli": "^8.0.0",
     "concurrently": "^9.2.1",
     "eslint": "^9.39.0",
     "eslint-plugin-react-hooks": "^5.2.0",

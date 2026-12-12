@@ -9,14 +9,16 @@ import {
   type ReactNode,
 } from 'react';
 import type { RuntimeInfo, Session } from '@walletguard/contracts';
-import WalletTools from './WalletTools';
 import Accounting from './Accounting';
 import TokenTools from './TokenTools';
 import TaxReports from './TaxReports';
-import Alerts from './Alerts';
 import { notificationStream } from './stream';
+import { apiOrigin } from './apiOrigin';
+import { enableNotifications, notifyAlert } from './mobile';
 
 const Portfolio = lazy(() => import('portfolio/Portfolio'));
+const WalletTools = lazy(() => import('security/Security'));
+const Alerts = lazy(() => import('alerts/Alerts'));
 
 class RemoteBoundary extends Component<
   { children: ReactNode },
@@ -40,7 +42,7 @@ class RemoteBoundary extends Component<
 }
 
 async function jsonRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, init);
+  const response = await fetch(`${apiOrigin}/api/v1${path}`, init);
   if (response.status === 204) return undefined as T;
   const payload = await response.json();
   if (!response.ok) {
@@ -62,6 +64,9 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [watchlistRevision, setWatchlistRevision] = useState(0);
+  const [notificationStatus, setNotificationStatus] = useState(
+    'Enable notifications',
+  );
   const subscribe = useCallback<ReturnType<typeof notificationStream>>(
     (onEvent, onStatus) =>
       notificationStream(session?.access_token ?? '')(onEvent, onStatus),
@@ -78,7 +83,7 @@ export default function App() {
 
   const request = useCallback(
     async <T,>(path: string, init?: RequestInit): Promise<T> => {
-      const response = await fetch(`/api/v1${path}`, {
+      const response = await fetch(`${apiOrigin}/api/v1${path}`, {
         ...init,
         headers: {
           'Content-Type': 'application/json',
@@ -174,6 +179,24 @@ export default function App() {
                   ? 'DEMO + LIVE READS'
                   : 'LIVE NATIVE COINS · P2'}
               </span>
+            )}
+            {session && (
+              <button
+                className="text-button"
+                onClick={() =>
+                  void enableNotifications()
+                    .then(() => setNotificationStatus('Notifications enabled'))
+                    .catch((cause) =>
+                      setNotificationStatus(
+                        cause instanceof Error
+                          ? cause.message
+                          : 'Permission denied',
+                      ),
+                    )
+                }
+              >
+                {notificationStatus}
+              </button>
             )}
             {session && (
               <button className="text-button" onClick={() => setSession(null)}>
@@ -297,13 +320,20 @@ export default function App() {
             </div>
           ) : (
             <>
-              <WalletTools
-                demoMode={runtime?.demo_mode ?? false}
-                request={request}
-                onWatchlistChange={() =>
-                  setWatchlistRevision((value) => value + 1)
-                }
-              />
+              <RemoteBoundary>
+                <Suspense
+                  fallback={<p role="status">Loading security module…</p>}
+                >
+                  <WalletTools
+                    walletConnectProjectId={runtime?.walletconnect_project_id}
+                    demoMode={runtime?.demo_mode ?? false}
+                    request={request}
+                    onWatchlistChange={() =>
+                      setWatchlistRevision((value) => value + 1)
+                    }
+                  />
+                </Suspense>
+              </RemoteBoundary>
               <RemoteBoundary>
                 <Suspense
                   fallback={
@@ -326,11 +356,18 @@ export default function App() {
               />
               <Accounting request={request} />
               <TaxReports request={request} />
-              <Alerts
-                request={request}
-                subscribe={subscribe}
-                demoMode={runtime?.demo_mode ?? false}
-              />
+              <RemoteBoundary>
+                <Suspense
+                  fallback={<p role="status">Loading alerts module…</p>}
+                >
+                  <Alerts
+                    notify={notifyAlert}
+                    request={request}
+                    subscribe={subscribe}
+                    demoMode={runtime?.demo_mode ?? false}
+                  />
+                </Suspense>
+              </RemoteBoundary>
             </>
           )}
         </main>

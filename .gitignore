@@ -15,3 +15,8 @@ test-results/
 *.log
 instance/
 .DS_Store
+**/.gradle/
+**/build/
+**/local.properties
+**/Pods/
+**/DerivedData/

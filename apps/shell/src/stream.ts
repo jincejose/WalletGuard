@@ -2,6 +2,7 @@ import type {
   AlertNotification,
   SubscribeNotifications,
 } from '@walletguard/contracts';
+import { apiOrigin } from './apiOrigin';
 
 export function notificationStream(token: string): SubscribeNotifications {
   return (onEvent, onStatus) => {
@@ -11,13 +12,16 @@ export function notificationStream(token: string): SubscribeNotifications {
       while (!controller.signal.aborted) {
         try {
           onStatus('Connecting');
-          const response = await fetch('/api/v1/notifications/stream', {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              'Last-Event-ID': cursor,
+          const response = await fetch(
+            `${apiOrigin}/api/v1/notifications/stream`,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Last-Event-ID': cursor,
+              },
+              signal: controller.signal,
             },
-            signal: controller.signal,
-          });
+          );
           if (response.status === 401) {
             onStatus('Session expired — sign in again');
             return;

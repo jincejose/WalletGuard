@@ -46,7 +46,7 @@ def main():
         "password": uuid.uuid4().hex,
     }
     token = request("/api/v1/auth/register", credentials)["access_token"]
-    assert request("/api/v1/runtime")["phase"] == "P2"
+    assert request("/api/v1/runtime")["phase"] in ("P2", "P3", "P4", "P5", "P6")
     assert {chain["chain_id"] for chain in request("/api/v1/chains")["chains"]} == {
         1,
         137,

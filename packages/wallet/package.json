@@ -1,0 +1,11 @@
+{
+  "name": "@walletguard/wallet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@walletconnect/universal-provider": "^2.26.1",
+    "qrcode": "^1.5.4"
+  }
+}

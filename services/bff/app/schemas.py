@@ -65,6 +65,7 @@ class PortfolioSchema(Schema):
 class RuntimeSchema(Schema):
     demo_mode = fields.Boolean(required=True)
     phase = fields.String(required=True)
+    walletconnect_project_id = fields.String()
 
 
 class SourceSchema(Schema):

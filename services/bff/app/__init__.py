@@ -2,7 +2,7 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pymongo import MongoClient
 from redis import Redis
@@ -31,6 +31,7 @@ def create_app(config=None):
         POLYGON_RPC_URL=os.environ.get("POLYGON_RPC_URL", ""),
         SEPOLIA_RPC_URL=os.environ.get("SEPOLIA_RPC_URL", ""),
         COINGECKO_API_KEY=os.environ.get("COINGECKO_API_KEY", ""),
+        WALLETCONNECT_PROJECT_ID=os.environ.get("WALLETCONNECT_PROJECT_ID", ""),
         ETHERSCAN_API_KEY=os.environ.get("ETHERSCAN_API_KEY", ""),
         BLOCKLISTED_CONTRACTS=[
             address.strip().lower()
@@ -78,6 +79,20 @@ def create_app(config=None):
         )
     app.extensions["redis"] = redis_client
     setup_observability(app)
+
+    @app.after_request
+    def native_cors(response):
+        origin = request.headers.get("Origin")
+        if origin in ("capacitor://localhost", "https://localhost", "http://localhost"):
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Headers"] = (
+                "Authorization, Content-Type, Last-Event-ID"
+            )
+            response.headers["Access-Control-Allow-Methods"] = (
+                "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+            )
+        return response
 
     from .alert_routes import alerts
     from .feature_routes import features
