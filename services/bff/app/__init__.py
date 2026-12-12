@@ -79,6 +79,7 @@ def create_app(config=None):
     app.extensions["redis"] = redis_client
     setup_observability(app)
 
+    from .alert_routes import alerts
     from .feature_routes import features
     from .p2_routes import p2
     from .routes import auth, portfolio, wallets
@@ -89,6 +90,7 @@ def create_app(config=None):
     api.register_blueprint(portfolio)
     api.register_blueprint(p2)
     api.register_blueprint(features)
+    api.register_blueprint(alerts)
     # flask-smorest's JWT decorators do not automatically document security schemes.
     api.spec.components.security_scheme(
         "bearerAuth", {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}

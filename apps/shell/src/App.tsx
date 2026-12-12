@@ -13,6 +13,8 @@ import WalletTools from './WalletTools';
 import Accounting from './Accounting';
 import TokenTools from './TokenTools';
 import TaxReports from './TaxReports';
+import Alerts from './Alerts';
+import { notificationStream } from './stream';
 
 const Portfolio = lazy(() => import('portfolio/Portfolio'));
 
@@ -60,6 +62,11 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [watchlistRevision, setWatchlistRevision] = useState(0);
+  const subscribe = useCallback<ReturnType<typeof notificationStream>>(
+    (onEvent, onStatus) =>
+      notificationStream(session?.access_token ?? '')(onEvent, onStatus),
+    [session?.access_token],
+  );
 
   useEffect(() => {
     jsonRequest<RuntimeInfo>('/runtime')
@@ -141,10 +148,10 @@ export default function App() {
           <a className="nav-item" href="#accounting">
             ▤ <span>Accounting</span>
           </a>
-          <span className="nav-item unavailable">
+          <a href="#alerts" className="nav-item">
             ◎ <span>Alerts</span>
             <small>P3</small>
-          </span>
+          </a>
         </nav>
         <div className="sidebar-note">
           <span className="status-dot" /> Watch-only by design
@@ -319,6 +326,11 @@ export default function App() {
               />
               <Accounting request={request} />
               <TaxReports request={request} />
+              <Alerts
+                request={request}
+                subscribe={subscribe}
+                demoMode={runtime?.demo_mode ?? false}
+              />
             </>
           )}
         </main>

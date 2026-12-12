@@ -15,6 +15,7 @@ from .extensions import db
 from .models import TaxExport, Trade, Wallet, WatchedToken, identifier
 from .portfolio_features import check_approval, demo_approvals, discover, gas_snapshot, tokens_for
 from .schemas import DiscoverySchema, ObjectSchema, SourceSchema, TaxYearSchema, TokenInputSchema
+from .streaming import enqueue
 
 features = Blueprint(
     "features",
@@ -213,6 +214,7 @@ class Exports(MethodView):
         db.session.add(
             TaxExport(id=export_id, user_id=get_jwt_identity(), year=year, payload=payload)
         )
+        enqueue("tax", {"export_id": export_id, "erp_payload": payload}, get_jwt_identity())
         db.session.commit()
         return {"data": payload}
 

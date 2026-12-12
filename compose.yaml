@@ -55,7 +55,7 @@ services:
     build:
       context: .
       dockerfile: infra/docker/bff.Dockerfile
-    environment:
+    environment: &app-environment
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-walletguard}:${MYSQL_PASSWORD:-walletguard-local-only}@mysql:3306/${MYSQL_DATABASE:-walletguard}
       MONGO_URL: mongodb://${MONGO_USER:-walletguard}:${MONGO_PASSWORD:-mongo-local-only}@mongodb:27017/walletguard?authSource=admin
       REDIS_URL: redis://redis:6379/0
@@ -69,6 +69,7 @@ services:
       COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
       ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
       BLOCKLISTED_CONTRACTS: ${BLOCKLISTED_CONTRACTS:-}
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
     ports:
       - "127.0.0.1:5000:5000"
     depends_on:
@@ -81,6 +82,75 @@ services:
       timeout: 10s
       retries: 12
       start_period: 30s
+    restart: unless-stopped
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.18
+    command: ["redpanda", "start", "--smp", "1", "--memory", "768M", "--reserve-memory", "0M", "--overprovisioned", "--node-id", "0", "--check=false", "--kafka-addr", "internal://0.0.0.0:9092,external://0.0.0.0:19092", "--advertise-kafka-addr", "internal://redpanda:9092,external://127.0.0.1:19092"]
+    ports: ["127.0.0.1:19092:19092"]
+    volumes: ["redpanda-data:/var/lib/redpanda/data"]
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  debezium:
+    image: quay.io/debezium/connect:3.0
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: walletguard-connect
+      CONFIG_STORAGE_TOPIC: walletguard.connect.configs
+      OFFSET_STORAGE_TOPIC: walletguard.connect.offsets
+      STATUS_STORAGE_TOPIC: walletguard.connect.status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      HEAP_OPTS: -Xms128m -Xmx512m
+    ports: ["127.0.0.1:8083:8083"]
+    depends_on:
+      redpanda: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8083/connectors"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  cdc-init:
+    build: {context: ., dockerfile: infra/docker/worker.Dockerfile}
+    image: walletguard-worker
+    command: ["python", "/bootstrap/init.py"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root-local-only}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-walletguard}
+      CDC_PASSWORD: ${CDC_PASSWORD:-cdc-local-only}
+    volumes: ["./infra/debezium:/bootstrap:ro"]
+    depends_on:
+      bff: {condition: service_healthy}
+      debezium: {condition: service_healthy}
+
+  alert-worker:
+    build: {context: ., dockerfile: infra/docker/worker.Dockerfile}
+    image: walletguard-worker
+    environment: *app-environment
+    depends_on:
+      cdc-init: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  indexer:
+    build: {context: ., dockerfile: infra/docker/worker.Dockerfile}
+    image: walletguard-worker
+    command: ["python", "/workers/indexer/main.py"]
+    environment: *app-environment
+    depends_on:
+      cdc-init: {condition: service_completed_successfully}
     restart: unless-stopped
 
   web:
@@ -102,3 +172,4 @@ volumes:
   mysql-data:
   mongo-data:
   redis-data:
+  redpanda-data:

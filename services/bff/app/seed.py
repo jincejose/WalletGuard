@@ -6,7 +6,7 @@ from flask.cli import with_appcontext
 from werkzeug.security import generate_password_hash
 
 from .extensions import db
-from .models import User, Wallet
+from .models import AlertRule, User, Wallet
 
 DEMO_ADDRESSES = ["0x" + "1" * 40, "0x" + "2" * 40]
 
@@ -40,6 +40,20 @@ def seed_demo():
     mongo = current_app.extensions["mongo_db"]
     mongo.balance_snapshots.create_index("address", unique=True)
     mongo.contract_metadata.create_index([("chain_id", 1), ("address", 1)], unique=True)
+    if not mongo.demo_seed_state.find_one({"_id": "alert-rules-v1"}):
+        for kind, threshold in (
+            ("gas_below", "20"),
+            ("price_below", "1000"),
+            ("transfer", "0"),
+            ("risky_approval", "60"),
+        ):
+            db.session.add(
+                AlertRule(
+                    user_id=user.id, chain_id=1, kind=kind, asset="native", threshold=threshold
+                )
+            )
+        db.session.commit()
+        mongo.demo_seed_state.insert_one({"_id": "alert-rules-v1"})
     for index, address in enumerate(DEMO_ADDRESSES):
         mongo.balance_snapshots.update_one(
             {"address": address},

@@ -189,6 +189,9 @@ def discover(wallet, chain_id, from_block=None):
     if start > end or end - start >= 2000:
         raise ValueError("Choose a finalized range of at most 2000 blocks.")
     logs = []
+    contracts = [
+        token["address"] for token in tokens_for(wallet.user_id) if token["chain_id"] == chain_id
+    ]
     for first in range(start, end + 1, 500):
         batch = rpc_batch(
             url,
@@ -200,6 +203,7 @@ def discover(wallet, chain_id, from_block=None):
                             "fromBlock": hex(first),
                             "toBlock": hex(min(first + 499, end)),
                             "topics": [APPROVAL_TOPIC, "0x" + wallet.address[2:].zfill(64)],
+                            "address": contracts,
                         }
                     ],
                 )
@@ -250,7 +254,7 @@ def discover(wallet, chain_id, from_block=None):
         "candidate_pairs": len(pairs),
         "truncated": len(pairs) > 20,
         "coverage": (
-            "Bounded Approval-event scan plus previously discovered pairs; allowance "
+            "Bounded catalog/watched-token Approval scan plus previous pairs; allowance "
             "confirmed live. Not a full-history audit. Six-block confirmation delay; "
             "rerun overlapping ranges after a reorg."
         ),

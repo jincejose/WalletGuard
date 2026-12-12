@@ -64,3 +64,41 @@ class TaxExport(db.Model):
     year = db.Column(db.Integer, nullable=False)
     payload = db.Column(db.JSON, nullable=False)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
+
+
+class AlertRule(db.Model):
+    __tablename__ = "alert_rules"
+    id = db.Column(db.String(36), primary_key=True, default=identifier)
+    user_id = db.Column(db.String(36), db.ForeignKey("users.id"), nullable=False, index=True)
+    kind = db.Column(db.String(32), nullable=False)
+    chain_id = db.Column(db.Integer, nullable=False)
+    asset = db.Column(db.String(42), nullable=False, default="native")
+    threshold = db.Column(db.String(60), nullable=False, default="0")
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    last_matched = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class Notification(db.Model):
+    __tablename__ = "notifications"
+    __table_args__ = (UniqueConstraint("rule_id", "event_id", name="uq_notification_event"),)
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    user_id = db.Column(db.String(36), db.ForeignKey("users.id"), nullable=False, index=True)
+    rule_id = db.Column(db.String(36), nullable=False)
+    event_id = db.Column(db.String(160), nullable=False)
+    payload = db.Column(db.JSON, nullable=False)
+    read = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
+
+
+class OutboxEvent(db.Model):
+    __tablename__ = "outbox_events"
+    id = db.Column(db.String(36), primary_key=True, default=identifier)
+    topic = db.Column(db.String(100), nullable=False)
+    payload = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
+
+
+class ProcessedEvent(db.Model):
+    __tablename__ = "processed_events"
+    id = db.Column(db.String(160), primary_key=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)

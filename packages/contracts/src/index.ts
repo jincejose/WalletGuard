@@ -58,6 +58,24 @@ export interface PortfolioProps {
 }
 
 export type ApiRequest = PortfolioProps['request'];
+export interface AlertNotification {
+  id: number;
+  kind: string;
+  message: string;
+  read: boolean;
+  simulated: boolean;
+  created_at: string;
+}
+export type SubscribeNotifications = (
+  onEvent: (event: AlertNotification) => void,
+  onStatus: (status: string) => void,
+) => () => void;
+export interface AlertsProps {
+  request: ApiRequest;
+  subscribe: SubscribeNotifications;
+  demoMode: boolean;
+  notify?: (notification: AlertNotification) => Promise<void>;
+}
 
 export interface AccountingReport {
   method: string;

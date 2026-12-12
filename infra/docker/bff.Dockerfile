@@ -7,4 +7,4 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY services/bff/ ./
 USER walletguard
 EXPOSE 5000
-CMD ["sh", "-c", "flask db upgrade && flask seed-demo && exec gunicorn --bind 0.0.0.0:5000 --workers 1 --threads 4 --timeout 30 'app:create_app()'"]
+CMD ["sh", "-c", "flask db upgrade && flask seed-demo && exec gunicorn --bind 0.0.0.0:5000 --workers 1 --threads 16 --timeout 90 'app:create_app()'"]
