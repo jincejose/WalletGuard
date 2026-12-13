@@ -32,11 +32,15 @@ def main():
             "PASS: signing-secret guard catches synthetic forbidden handling and accepts public addresses"
         )
     failed = []
-    for directory in ("apps", "packages", "services"):
+    for directory in ("apps", "packages", "services", "contracts"):
         for path in (ROOT / directory).rglob("*"):
-            if path.suffix not in (".ts", ".tsx", ".py") or EXCLUDED.intersection(
-                path.relative_to(ROOT).parts
-            ):
+            if path.suffix not in (
+                ".ts",
+                ".tsx",
+                ".py",
+                ".sol",
+                ".mjs",
+            ) or EXCLUDED.intersection(path.relative_to(ROOT).parts):
                 continue
             for line in findings(path.read_text(encoding="utf-8")):
                 failed.append(

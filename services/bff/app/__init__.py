@@ -32,7 +32,12 @@ def create_app(config=None):
         SEPOLIA_RPC_URL=os.environ.get("SEPOLIA_RPC_URL", ""),
         COINGECKO_API_KEY=os.environ.get("COINGECKO_API_KEY", ""),
         WALLETCONNECT_PROJECT_ID=os.environ.get("WALLETCONNECT_PROJECT_ID", ""),
+        WALLETGUARD_REGISTRY_ADDRESS=os.environ.get("WALLETGUARD_REGISTRY_ADDRESS", ""),
+        LOCAL_EVM_RPC_URL=os.environ.get("LOCAL_EVM_RPC_URL", ""),
+        LOCAL_REGISTRY_DEPLOYMENT_PATH=os.environ.get("LOCAL_REGISTRY_DEPLOYMENT_PATH", ""),
         ETHERSCAN_API_KEY=os.environ.get("ETHERSCAN_API_KEY", ""),
+        OPENAI_API_KEY=os.environ.get("OPENAI_API_KEY", ""),
+        OPENAI_MODEL=os.environ.get("OPENAI_MODEL", "gpt-6.3-astra"),
         BLOCKLISTED_CONTRACTS=[
             address.strip().lower()
             for address in os.environ.get("BLOCKLISTED_CONTRACTS", "").split(",")
@@ -95,8 +100,10 @@ def create_app(config=None):
         return response
 
     from .alert_routes import alerts
+    from .assistant_routes import assistant
     from .feature_routes import features
     from .p2_routes import p2
+    from .registry_routes import registry
     from .routes import auth, portfolio, wallets
     from .seed import seed_demo_command
 
@@ -106,6 +113,8 @@ def create_app(config=None):
     api.register_blueprint(p2)
     api.register_blueprint(features)
     api.register_blueprint(alerts)
+    api.register_blueprint(assistant)
+    api.register_blueprint(registry)
     # flask-smorest's JWT decorators do not automatically document security schemes.
     api.spec.components.security_scheme(
         "bearerAuth", {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}

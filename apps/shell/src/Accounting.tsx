@@ -75,15 +75,16 @@ export default function Accounting({ request }: { request: ApiRequest }) {
   return (
     <section className="panel p2-panel" id="accounting">
       <div className="section-header">
-        <h2>Acquisition ledger & tax export</h2>
+        <h2>Acquisition ledger</h2>
         <button className="secondary" onClick={() => void download()}>
           Export FIFO CSV
         </button>
       </div>
       <p className="muted">
-        Record actual native or catalog/watched-token purchases and sales in
-        USD. Entries are manual and separate from simulated balances. Dates use
-        your local timezone.
+        Record native or catalog/watched-token purchases and sales in USD. The
+        demo account includes synthetic sample trades for exploring FIFO; they
+        are manual entries, not on-chain activity. Dates use your local
+        timezone.
       </p>
       {error && (
         <p className="error" role="alert">

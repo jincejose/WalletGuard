@@ -51,3 +51,78 @@ def test_live_threshold_edges_and_rearm(app, client, headers):
         assert evaluate({"id": "two", "kind": "gas", "chain_id": 1, "gas_gwei": "9"}) == []
         assert evaluate({"id": "three", "kind": "gas", "chain_id": 1, "gas_gwei": "30"}) == []
         assert len(evaluate({"id": "four", "kind": "gas", "chain_id": 1, "gas_gwei": "10"})) == 1
+
+
+def test_new_live_alert_rules_and_wallet_network_change(app, client, headers):
+    owner = client.get("/api/v1/auth/me", headers=headers).json["id"]
+    cases = [
+        (
+            "high_gas_fee",
+            {"kind": "gas", "gas_gwei": "120"},
+            "100",
+        ),
+        (
+            "unlimited_allowance",
+            {"kind": "approval", "allowance_raw": str(2**256 - 1)},
+            "0",
+        ),
+        (
+            "unverified_contract",
+            {"kind": "approval", "verification_status": "unverified"},
+            "0",
+        ),
+        (
+            "suspicious_transaction",
+            {"kind": "transfer", "suspicious": True},
+            "60",
+        ),
+        (
+            "dangerous_permission",
+            {
+                "kind": "approval",
+                "current_allowance_raw": "1",
+                "risk_score": 90,
+            },
+            "60",
+        ),
+        (
+            "network_change",
+            {"kind": "network_change", "from_chain_id": 1, "to_chain_id": 137},
+            "0",
+        ),
+    ]
+    for kind, event, threshold in cases:
+        response = client.post(
+            "/api/v1/alert-rules",
+            headers=headers,
+            json={"kind": kind, "chain_id": 1, "threshold": threshold},
+        )
+        assert response.status_code == 201
+        with app.app_context():
+                triggered = evaluate(
+                    {
+                        "id": f"alert-{kind}",
+                        "chain_id": 1,
+                        "user_id": owner,
+                        "simulated": True,
+                        **event,
+                    }
+                )
+                assert any(kind.replace("_", " ") in item["message"] for item in triggered)
+
+    queued = client.post(
+        "/api/v1/wallet-events/network-change",
+        headers=headers,
+        json={
+            "address": "0x" + "1" * 40,
+            "from_chain_id": 1,
+            "to_chain_id": 137,
+        },
+    )
+    assert queued.status_code == 202
+    with app.app_context():
+        event = db.session.get(OutboxEvent, queued.json["data"]["event_id"])
+        assert event.topic == "walletguard.chain.network.v1"
+        assert event.payload["user_id"] == owner
+        assert event.payload["from_chain_id"] == 1
+        assert event.payload["to_chain_id"] == 137

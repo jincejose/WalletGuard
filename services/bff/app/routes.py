@@ -19,6 +19,7 @@ from .chains import live_snapshot
 from .extensions import db
 from .models import Trade, User, Wallet
 from .portfolio_features import tokens_for
+from .seed import DEMO_ADDRESSES
 from .schemas import (
     LoginSchema,
     PortfolioSchema,
@@ -181,9 +182,16 @@ class Portfolio(MethodView):
             .order_by(Wallet.label, Wallet.id)
         ).all()
         aggregated = {}
+        wallet_breakdown = []
         demo = query.get("source", "live") == "demo"
         if demo and not current_app.config["DEMO_MODE"]:
             abort(422, message="Demo data is disabled on this server.")
+        if demo:
+            # Keep the sample portfolio focused on its four seeded wallets.
+            # User-added/live watchlist entries belong in the live view and
+            # have no synthetic fixture balances.
+            demo_addresses = {address.lower() for address in DEMO_ADDRESSES}
+            owned = [wallet for wallet in owned if wallet.address.lower() in demo_addresses]
         if not demo:
             snapshot = live_snapshot(
                 [wallet.address for wallet in owned], tokens_for(get_jwt_identity())
@@ -195,6 +203,28 @@ class Portfolio(MethodView):
             partial = any(item["status"] != "ok" for item in snapshot["networks"]) or any(
                 item["price_usd"] is None for item in snapshot["holdings"]
             )
+            for wallet in owned:
+                wallet_entries = snapshot["wallet_holdings"].get(wallet.address, [])
+                known_values = [
+                    Decimal(item["value_usd"])
+                    for item in wallet_entries
+                    if item["value_usd"] is not None
+                ]
+                wallet_partial = any(
+                    item["status"] != "ok" for item in snapshot["networks"]
+                ) or any(item["value_usd"] is None for item in wallet_entries)
+                wallet_breakdown.append(
+                    {
+                        "id": wallet.id,
+                        "address": wallet.address,
+                        "label": wallet.label,
+                        "holdings": wallet_entries,
+                        "total_value_usd": (
+                            str(sum(known_values, Decimal(0))) if known_values else None
+                        ),
+                        "total_is_partial": wallet_partial,
+                    }
+                )
             with localcontext() as ctx:
                 ctx.prec = 100
                 total = sum(
@@ -208,6 +238,7 @@ class Portfolio(MethodView):
             return {
                 **snapshot,
                 "wallets": owned,
+                "wallet_breakdown": wallet_breakdown,
                 "total_value_usd": str(total),
                 "simulated": False,
                 "total_is_partial": partial,
@@ -226,11 +257,38 @@ class Portfolio(MethodView):
                     f"balances:demo:v1:{wallet.address}",
                     lambda address=wallet.address: load_balances(address),
                 )
+                wallet_entries = []
                 for entry in entries:
+                    value = (
+                        str(Decimal(entry["quantity"]) * Decimal(entry["price_usd"]))
+                        if entry.get("price_usd") is not None
+                        else None
+                    )
+                    wallet_entries.append({**entry, "value_usd": value})
                     key = (entry["chain_id"], entry["symbol"])
                     if key not in aggregated:
                         aggregated[key] = {**entry, "quantity": Decimal("0")}
                     aggregated[key]["quantity"] += Decimal(entry["quantity"])
+                wallet_total = sum(
+                    (
+                        Decimal(item["value_usd"])
+                        for item in wallet_entries
+                        if item["value_usd"] is not None
+                    ),
+                    Decimal(0),
+                )
+                wallet_breakdown.append(
+                    {
+                        "id": wallet.id,
+                        "address": wallet.address,
+                        "label": wallet.label,
+                        "holdings": wallet_entries,
+                        "total_value_usd": str(wallet_total),
+                        "total_is_partial": any(
+                            item["value_usd"] is None for item in wallet_entries
+                        ),
+                    }
+                )
         holdings = []
         total = Decimal("0")
         for entry in sorted(
@@ -251,6 +309,7 @@ class Portfolio(MethodView):
             )
         return {
             "wallets": owned,
+            "wallet_breakdown": wallet_breakdown,
             "holdings": holdings,
             "total_value_usd": str(total),
             "simulated": demo,

@@ -18,7 +18,10 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint apps packages tests && prettier --check apps packages tests package.json",
     "format": "prettier --write apps packages tests package.json",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "contracts:compile": "npm --prefix contracts run compile",
+    "contracts:test": "npm --prefix contracts test",
+    "contracts:deploy:local": "npm --prefix contracts run deploy:local"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

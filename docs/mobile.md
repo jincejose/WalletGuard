@@ -4,6 +4,57 @@ The shell and all three remotes share React/TypeScript contracts. The shell owns
 the authenticated API/SSE clients and injects them into remotes; wallet transport
 is handled by the user's injected wallet or WalletConnect universal provider.
 
+## Expo Go preview
+
+`mobile/expo` is a small Expo Go app that opens the existing responsive WalletGuard
+site in a native WebView. It reuses the Docker web gateway and BFF; it is a mobile
+preview shell, not a rewrite of the feature screens in React Native. Expo's current
+SDK and the WebView package are supported by Expo Go. Use Node 22.13 or newer.
+
+Install Expo Go on the phone, then from the repository root:
+
+```powershell
+cd mobile/expo
+npm install
+npm start
+```
+
+Scan the Metro QR code with Expo Go. The phone and computer must be able to reach
+each other. The app URL defaults to `http://10.0.2.2:8080/` for the Android
+emulator and `http://localhost:8080/` for the iOS simulator. Override it with
+`EXPO_PUBLIC_WALLETGUARD_URL` when using another device.
+
+For a physical Android device connected by USB, keep the Compose gateway on its
+loopback default and run `adb reverse tcp:8080 tcp:8080`. Then set the Expo app URL
+to `http://localhost:8080/` before starting Metro:
+
+```powershell
+$env:EXPO_PUBLIC_WALLETGUARD_URL = 'http://localhost:8080/'
+adb reverse tcp:8080 tcp:8080
+cd mobile/expo
+npm start
+```
+
+For a phone over Wi-Fi, get the computer's LAN IPv4 address with `ipconfig`, then
+publish the web gateway on the private network and set that address in Expo:
+
+```powershell
+$env:WALLETGUARD_BIND = '0.0.0.0'
+docker compose up -d web
+$env:EXPO_PUBLIC_WALLETGUARD_URL = 'http://<computer-lan-ip>:8080/'
+cd mobile/expo
+npm start
+```
+
+Use this LAN binding only on a trusted private network. To restore loopback-only
+access after mobile testing, run `docker compose up -d web` with
+`WALLETGUARD_BIND` unset or set it to `127.0.0.1`.
+
+The Expo Go WebView does not have desktop browser wallet extensions injected.
+Use WalletConnect for mobile wallet pairing and configure the existing
+`WALLETCONNECT_PROJECT_ID`. Background delivery and native notifications still
+follow the Capacitor/device limitations below.
+
 ## Android debug build
 
 Install Node 22+, JDK 21 and Android SDK platform 36 / build tools 35 or newer.

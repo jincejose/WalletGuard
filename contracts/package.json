@@ -1,0 +1,19 @@
+{
+  "name": "walletguard-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "compile": "node scripts/compile.mjs",
+    "deploy:local": "node scripts/deploy-local.mjs",
+    "test": "npm run compile && node --test test/registry.test.mjs"
+  },
+  "dependencies": {
+    "ethers": "^6.16.0",
+    "solc": "0.8.39"
+  },
+  "overrides": {
+    "ws": "^8.23.0",
+    "tmp": "^0.2.7"
+  }
+}

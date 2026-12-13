@@ -1,5 +1,25 @@
 name: walletguard
 
+x-app-environment: &app-environment
+  DATABASE_URL: mysql+pymysql://${MYSQL_USER:-walletguard}:${MYSQL_PASSWORD:-walletguard-local-only}@mysql:3306/${MYSQL_DATABASE:-walletguard}
+  MONGO_URL: mongodb://${MONGO_USER:-walletguard}:${MONGO_PASSWORD:-mongo-local-only}@mongodb:27017/walletguard?authSource=admin
+  REDIS_URL: redis://redis:6379/0
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-only-change-this-to-a-random-64-character-secret-before-deploying}
+  DEMO_MODE: ${DEMO_MODE:-true}
+  DEMO_EMAIL: ${DEMO_EMAIL:-demo@walletguard.local}
+  DEMO_PASSWORD: ${DEMO_PASSWORD:-WalletGuard-Demo-2026!}
+  ETHEREUM_RPC_URL: ${ETHEREUM_RPC_URL:-https://ethereum-rpc.publicnode.com}
+  POLYGON_RPC_URL: ${POLYGON_RPC_URL:-https://polygon-bor-rpc.publicnode.com}
+  SEPOLIA_RPC_URL: ${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+  COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+  ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
+  BLOCKLISTED_CONTRACTS: ${BLOCKLISTED_CONTRACTS:-}
+  KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+  WALLETCONNECT_PROJECT_ID: ${WALLETCONNECT_PROJECT_ID:-}
+  WALLETGUARD_REGISTRY_ADDRESS: ${WALLETGUARD_REGISTRY_ADDRESS:-}
+  LOCAL_EVM_RPC_URL: http://walletguard-chain:8545
+  LOCAL_REGISTRY_DEPLOYMENT_PATH: /app/registry_deployments/31337.json
+
 services:
   mysql:
     image: mysql:8.4
@@ -51,32 +71,80 @@ services:
       retries: 20
     restart: unless-stopped
 
+  dbgate:
+    image: dbgate/dbgate:7.3.7
+    profiles: ["database-tools"]
+    environment:
+      LOGIN: ${DBGATE_LOGIN:-walletguard}
+      PASSWORD: ${DBGATE_PASSWORD:-walletguard-viewer-local-only}
+      PERMISSIONS: widgets/database,connections/*,dbops/query,dbops/export,dbops/charts,dbops/model/view
+      USAGE_ANALYTICS: "false"
+      CONNECTIONS: mysql,mongodb,redis
+      LABEL_mysql: WalletGuard MySQL
+      SERVER_mysql: mysql
+      USER_mysql: ${MYSQL_USER:-walletguard}
+      PASSWORD_mysql: ${MYSQL_PASSWORD:-walletguard-local-only}
+      PORT_mysql: 3306
+      DATABASE_mysql: ${MYSQL_DATABASE:-walletguard}
+      ENGINE_mysql: mysql@dbgate-plugin-mysql
+      READONLY_mysql: "1"
+      LABEL_mongodb: WalletGuard MongoDB
+      URL_mongodb: mongodb://${MONGO_USER:-walletguard}:${MONGO_PASSWORD:-mongo-local-only}@mongodb:27017/walletguard?authSource=admin
+      ENGINE_mongodb: mongo@dbgate-plugin-mongo
+      READONLY_mongodb: "1"
+      LABEL_redis: WalletGuard Redis
+      SERVER_redis: redis
+      PORT_redis: 6379
+      ENGINE_redis: redis@dbgate-plugin-redis
+      READONLY_redis: "1"
+    ports:
+      - "127.0.0.1:8085:3000"
+    volumes:
+      - dbgate-data:/root/.dbgate
+    depends_on:
+      mysql: { condition: service_healthy }
+      mongodb: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  walletguard-chain:
+    image: ghcr.io/foundry-rs/foundry:stable
+    user: "0:0"
+    entrypoint: ["anvil"]
+    command: ["--host", "0.0.0.0", "--chain-id", "31337", "--quiet", "--no-cors", "--state", "/data/state.json", "--state-interval", "5"]
+    ports: ["127.0.0.1:8545:8545"]
+    volumes: ["local-chain-data:/data"]
+    healthcheck:
+      test: ["CMD", "cast", "chain-id", "--rpc-url", "http://127.0.0.1:8545"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  registry-deploy:
+    build: {context: ., dockerfile: infra/docker/registry.Dockerfile}
+    environment:
+      LOCAL_EVM_RPC_URL: http://walletguard-chain:8545
+    volumes: ["registry-deployments:/deployments"]
+    depends_on:
+      walletguard-chain: {condition: service_healthy}
+
   bff:
     build:
       context: .
       dockerfile: infra/docker/bff.Dockerfile
-    environment: &app-environment
-      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-walletguard}:${MYSQL_PASSWORD:-walletguard-local-only}@mysql:3306/${MYSQL_DATABASE:-walletguard}
-      MONGO_URL: mongodb://${MONGO_USER:-walletguard}:${MONGO_PASSWORD:-mongo-local-only}@mongodb:27017/walletguard?authSource=admin
-      REDIS_URL: redis://redis:6379/0
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-only-change-this-to-a-random-64-character-secret-before-deploying}
-      DEMO_MODE: ${DEMO_MODE:-true}
-      DEMO_EMAIL: ${DEMO_EMAIL:-demo@walletguard.local}
-      DEMO_PASSWORD: ${DEMO_PASSWORD:-WalletGuard-Demo-2026!}
-      ETHEREUM_RPC_URL: ${ETHEREUM_RPC_URL:-https://ethereum-rpc.publicnode.com}
-      POLYGON_RPC_URL: ${POLYGON_RPC_URL:-https://polygon-bor-rpc.publicnode.com}
-      SEPOLIA_RPC_URL: ${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
-      COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
-      ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY:-}
-      BLOCKLISTED_CONTRACTS: ${BLOCKLISTED_CONTRACTS:-}
-      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
-      WALLETCONNECT_PROJECT_ID: ${WALLETCONNECT_PROJECT_ID:-}
+    environment:
+      <<: *app-environment
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.3-astra}
+    volumes: ["registry-deployments:/app/registry_deployments:ro"]
     ports:
       - "127.0.0.1:5000:5000"
     depends_on:
       mysql: { condition: service_healthy }
       mongodb: { condition: service_healthy }
       redis: { condition: service_healthy }
+      registry-deploy: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health/ready', timeout=8)"]
       interval: 10s
@@ -202,7 +270,7 @@ services:
       context: .
       dockerfile: infra/docker/web.Dockerfile
     ports:
-      - "127.0.0.1:8080:80"
+      - "${WALLETGUARD_BIND:-127.0.0.1}:8080:80"
     depends_on:
       bff: { condition: service_healthy }
     healthcheck:
@@ -222,3 +290,6 @@ volumes:
   loki-data:
   alloy-data:
   grafana-data:
+  local-chain-data:
+  registry-deployments:
+  dbgate-data:

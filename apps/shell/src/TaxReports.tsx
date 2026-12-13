@@ -10,6 +10,7 @@ export default function TaxReports({ request }: { request: ApiRequest }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const validYear = Number.isInteger(year) && year >= 1970 && year <= 2100;
   const load = useCallback(
     async () =>
       setExports(
@@ -20,7 +21,22 @@ export default function TaxReports({ request }: { request: ApiRequest }) {
   useEffect(() => {
     void load().catch((cause) => setError(walletError(cause)));
   }, [load]);
+  async function refresh() {
+    setBusy(true);
+    setError('');
+    try {
+      await load();
+    } catch (cause) {
+      setError(walletError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function create() {
+    if (!validYear) {
+      setError('Choose a whole tax year from 1970 to 2100.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -73,22 +89,15 @@ export default function TaxReports({ request }: { request: ApiRequest }) {
             type="number"
             min="1970"
             max="2100"
+            step="1"
             value={year}
             onChange={(event) => setYear(Number(event.target.value))}
           />
         </label>
-        <button
-          disabled={busy || year < 1970 || year > 2100}
-          onClick={() => void create()}
-        >
+        <button disabled={busy || !validYear} onClick={() => void create()}>
           Generate year-end report
         </button>
-        <button
-          disabled={busy}
-          onClick={() =>
-            void load().catch((cause) => setError(walletError(cause)))
-          }
-        >
+        <button disabled={busy} onClick={() => void refresh()}>
           Refresh saved reports
         </button>
       </div>

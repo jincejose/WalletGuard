@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSection } from './navigation';
 
 test('alert controls, real streamed simulations, notification state and dead letters', async ({
   page,
@@ -20,6 +21,7 @@ test('alert controls, real streamed simulations, notification state and dead let
     .getByRole('button', { name: 'Create account', exact: true })
     .click();
   const panel = page.getByTestId('alerts-panel');
+  await openSection(page, 'alerts');
   await expect(panel.getByText('SSE: Connected')).toBeVisible();
   for (const [kind, threshold] of [
     ['gas_below', '20'],

@@ -2,6 +2,7 @@ scan:
   skip-dirs:
     - node_modules
     - packages/wallet/node_modules
+    - contracts/node_modules
     - .venv
     - .git
     - .vscode

@@ -4,21 +4,66 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
 import type { RuntimeInfo, Session } from '@walletguard/contracts';
 import Accounting from './Accounting';
 import TokenTools from './TokenTools';
 import TaxReports from './TaxReports';
+import Assistant from './Assistant';
 import { notificationStream } from './stream';
 import { apiOrigin } from './apiOrigin';
 import { enableNotifications, notifyAlert } from './mobile';
+import Icon from './Icon';
 
 const Portfolio = lazy(() => import('portfolio/Portfolio'));
 const WalletTools = lazy(() => import('security/Security'));
 const Alerts = lazy(() => import('alerts/Alerts'));
+
+const navigation = [
+  { id: 'portfolio', label: 'Portfolio', icon: 'overview' },
+  { id: 'approval-guard', label: 'Approval Guard', icon: 'shield' },
+  { id: 'accounting', label: 'Accounting', icon: 'ledger' },
+  { id: 'tax', label: 'Tax reports', icon: 'report' },
+  { id: 'assistant', label: 'AI Assistant', icon: 'assistant' },
+  { id: 'alerts', label: 'Alerts', icon: 'bell' },
+] as const;
+type SectionId = (typeof navigation)[number]['id'];
+
+interface WalletConnectionState {
+  account: string;
+  chain_id: string;
+  provider: string;
+}
+
+function currentSection() {
+  return (
+    navigation.find((item) => item.id === window.location.hash.slice(1))?.id ??
+    'portfolio'
+  );
+}
+
+function SectionHeading({
+  eyebrow,
+  title,
+  description,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <header className="section-page-heading">
+      <div className="eyebrow">{eyebrow}</div>
+      <h1>{title}</h1>
+      <p>{description}</p>
+    </header>
+  );
+}
 
 class RemoteBoundary extends Component<
   { children: ReactNode },
@@ -64,9 +109,15 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [watchlistRevision, setWatchlistRevision] = useState(0);
+  const [activeSection, setActiveSection] = useState(currentSection);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const refreshingSession = useRef(false);
+  const authenticatedUserId = session?.user.id;
   const [notificationStatus, setNotificationStatus] = useState(
     'Enable notifications',
   );
+  const [walletConnection, setWalletConnection] =
+    useState<WalletConnectionState | null>(null);
   const subscribe = useCallback<ReturnType<typeof notificationStream>>(
     (onEvent, onStatus) =>
       notificationStream(session?.access_token ?? '')(onEvent, onStatus),
@@ -80,6 +131,103 @@ export default function App() {
         setRuntimeError('The API is unavailable. Check the BFF container.'),
       );
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let disposed = false;
+    let lastRefresh = Date.now();
+    const refreshSession = async () => {
+      if (refreshingSession.current) return;
+      refreshingSession.current = true;
+      try {
+        const response = await fetch(`${apiOrigin}/api/v1/auth/refresh`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${session.refresh_token}` },
+        });
+        if (!response.ok)
+          throw new Error('Session refresh expired. Sign in again.');
+        const next = (await response.json()) as Session;
+        if (!disposed) {
+          lastRefresh = Date.now();
+          setSession(next);
+        }
+      } catch (cause) {
+        if (!disposed) {
+          setSession(null);
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Session expired. Sign in again.',
+          );
+        }
+      } finally {
+        refreshingSession.current = false;
+      }
+    };
+    const interval = window.setInterval(
+      () => void refreshSession(),
+      12 * 60 * 1000,
+    );
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastRefresh >= 12 * 60 * 1000
+      )
+        void refreshSession();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    const update = () => setActiveSection(currentSection());
+    window.addEventListener('hashchange', update);
+    window.addEventListener('popstate', update);
+    return () => {
+      window.removeEventListener('hashchange', update);
+      window.removeEventListener('popstate', update);
+    };
+  }, []);
+
+  useEffect(() => {
+    const updateWallet = (event: Event) => {
+      const detail = (event as CustomEvent<WalletConnectionState | null>)
+        .detail;
+      setWalletConnection(detail?.account && detail.chain_id ? detail : null);
+    };
+    window.addEventListener('walletguard:wallet-connection', updateWallet);
+    return () =>
+      window.removeEventListener('walletguard:wallet-connection', updateWallet);
+  }, []);
+
+  useEffect(() => {
+    if (!authenticatedUserId) return;
+    mainRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [activeSection, authenticatedUserId]);
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, section: SectionId) {
+    if (
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    if (window.location.hash !== `#${section}`)
+      window.history.pushState(null, '', `#${section}`);
+    setActiveSection(section);
+    if (authenticatedUserId) {
+      mainRef.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }
 
   const request = useCallback(
     async <T,>(path: string, init?: RequestInit): Promise<T> => {
@@ -133,51 +281,103 @@ export default function App() {
   }
 
   return (
-    <div className="app-layout">
-      <aside className="sidebar">
-        <a className="brand" href="#portfolio" aria-label="WalletGuard home">
-          <span className="brand-icon">W</span>
-          <span>
-            WalletGuard<small>YOUR ONCHAIN LOOKOUT</small>
-          </span>
-        </a>
-        <div className="nav-label">WORKSPACE</div>
-        <nav aria-label="Main navigation">
-          <a href="#portfolio" className="nav-item active" aria-current="page">
-            ◈ <span>Portfolio</span>
+    <div className={`app-layout ${session ? 'authenticated' : 'signed-out'}`}>
+      {session && (
+        <aside className="sidebar">
+          <a
+            className="brand"
+            href="#portfolio"
+            aria-label="WalletGuard home"
+            onClick={(event) => navigate(event, 'portfolio')}
+          >
+            <span className="brand-icon">
+              <Icon name="shield" />
+            </span>
+            <span>
+              WalletGuard<small>CLARITY. WITHOUT COMPROMISE.</small>
+            </span>
           </a>
-          <a className="nav-item" href="#approval-guard">
-            ◇ <span>Approval Guard</span>
-            <small>P2</small>
-          </a>
-          <a className="nav-item" href="#accounting">
-            ▤ <span>Accounting</span>
-          </a>
-          <a href="#alerts" className="nav-item">
-            ◎ <span>Alerts</span>
-            <small>P3</small>
-          </a>
-        </nav>
-        <div className="sidebar-note">
-          <span className="status-dot" /> Watch-only by design
-          <p>Public addresses only. Your wallet stays in your control.</p>
-        </div>
-        <div className="sidebar-footer">
-          BUILD 1.0 <span>HACKATHON WORKSPACE</span>
-        </div>
-      </aside>
+          <div className="nav-label">YOUR WORKSPACE</div>
+          <nav aria-label="Main navigation">
+            {navigation.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                onClick={(event) => navigate(event, item.id)}
+                className={`nav-item ${activeSection === item.id ? 'active' : ''}`}
+                aria-current={activeSection === item.id ? 'page' : undefined}
+              >
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                {activeSection === item.id && (
+                  <span className="nav-indicator" />
+                )}
+              </a>
+            ))}
+          </nav>
+          <div className="sidebar-note">
+            <span className="sidebar-note-icon">
+              <Icon name="lock" />
+            </span>
+            <strong>Watch-only by design</strong>
+            <p>Public addresses only. Your wallet stays in your control.</p>
+          </div>
+          {session && (
+            <div className="account-card">
+              <span className="account-avatar">
+                {session.user.email.slice(0, 2).toUpperCase()}
+              </span>
+              <div>
+                <strong>Your workspace</strong>
+                <span title={session.user.email}>{session.user.email}</span>
+              </div>
+            </div>
+          )}
+          <div className="sidebar-footer">
+            <span className="status-dot" /> WALLETGUARD <span>V1.0</span>
+          </div>
+        </aside>
+      )}
 
       <div className="workspace">
         <header className="topbar">
-          <span className="breadcrumb">
-            Workspace <span>/</span> Portfolio
-          </span>
+          {!session && (
+            <a
+              className="brand auth-brand"
+              href="#portfolio"
+              aria-label="WalletGuard home"
+              onClick={(event) => navigate(event, 'portfolio')}
+            >
+              <span className="brand-icon">
+                <Icon name="shield" />
+              </span>
+              <span>
+                WalletGuard<small>CLARITY. WITHOUT COMPROMISE.</small>
+              </span>
+            </a>
+          )}
+          {session && (
+            <>
+              <span className="breadcrumb">
+                Workspace <span>/</span>{' '}
+                <strong>
+                  {session
+                    ? (navigation.find((item) => item.id === activeSection)
+                        ?.label ?? 'Portfolio')
+                    : register
+                      ? 'Create account'
+                      : 'Sign in'}
+                </strong>
+              </span>
+            </>
+          )}
           <div className="header-actions">
-            {runtime && (
+            {runtime && session && (
               <span className="badge">
+                <span className="status-dot" />
                 {runtime.demo_mode
-                  ? 'DEMO + LIVE READS'
-                  : 'LIVE NATIVE COINS · P2'}
+                  ? 'LIVE + DEMO MODES'
+                  : 'LIVE BLOCKCHAIN READS'}
               </span>
             )}
             {session && (
@@ -195,6 +395,7 @@ export default function App() {
                     )
                 }
               >
+                <Icon name="bell" />
                 {notificationStatus}
               </button>
             )}
@@ -206,168 +407,335 @@ export default function App() {
           </div>
         </header>
 
-        <main>
+        <main ref={mainRef} tabIndex={-1}>
           {runtimeError && (
             <div className="error" role="alert">
               {runtimeError}
             </div>
           )}
           {!session ? (
-            <div className="login-layout">
-              <section className="intro">
-                <div className="eyebrow">LESS GUESSWORK. MORE OVERSIGHT.</div>
-                <h1>
-                  Your wallets.
-                  <br />
-                  One clear picture.
-                </h1>
-                <p>
-                  Keep an eye on your assets across Ethereum, Polygon and
-                  Sepolia — without handing over control.
-                </p>
-                <div className="chain-list">
-                  <span>Ethereum</span>
-                  <span>Polygon</span>
-                  <span>Sepolia</span>
+            <div className="landing-page">
+              <section className="login-layout" id="company">
+                <div className="intro">
+                  <div className="intro-pill">
+                    <span className="status-dot" /> WELCOME TO YOUR WALLET
+                  </div>
+                  <h1>
+                    Jump start
+                    <br />
+                    <span className="hero-highlight">your crypto</span>
+                    <br />
+                    portfolio.
+                  </h1>
+                  <p>
+                    One clear view of your wallets, assets and approvals.
+                    Explore your crypto portfolio while your keys stay yours.
+                  </p>
+                  <a className="hero-cta" href="#login">
+                    Get Started <Icon name="arrow" />
+                  </a>
                 </div>
-                <div className="scope-note">
-                  Connect your browser wallet, read live native balances, check
-                  token allowances and track acquisition costs with FIFO
-                  exports.
+                <div className="hero-art" aria-hidden="true">
+                  <div className="hero-art-orbit" />
+                  <img src="/images/walletguard-hero.png" alt="" />
+                  <span className="hero-art-caption">
+                    YOUR WALLET. YOUR CONTROL.
+                  </span>
                 </div>
               </section>
-              <section className="panel login-panel">
-                <div className="eyebrow">WELCOME TO WALLETGUARD</div>
-                <h2>
-                  {register ? 'Create your account' : 'Open your workspace'}
-                </h2>
-                <p className="muted">
-                  {register
-                    ? 'Use an app password, unrelated to any wallet.'
-                    : 'Sign in with your WalletGuard account.'}
-                </p>
-                <form onSubmit={authenticate}>
-                  <label htmlFor="email">Email address</label>
-                  <input
-                    id="email"
-                    type="email"
-                    autoComplete="username"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    required
-                    maxLength={254}
-                  />
-                  <label htmlFor="password">App password</label>
-                  <input
-                    id="password"
-                    type="password"
-                    autoComplete={
-                      register ? 'new-password' : 'current-password'
-                    }
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    minLength={register ? 12 : 1}
-                    maxLength={128}
-                    required
-                  />
-                  {error && (
-                    <div className="error" role="alert">
-                      {error}
-                    </div>
-                  )}
-                  <button
-                    className="primary full-width"
-                    disabled={busy || !runtime}
-                  >
-                    {busy
-                      ? 'Please wait…'
-                      : register
-                        ? 'Create account'
-                        : 'Sign in →'}
-                  </button>
-                </form>
-                <button
-                  className="text-button"
-                  onClick={() => {
-                    setRegister(!register);
-                    setError('');
-                  }}
-                >
-                  {register
-                    ? 'Already have an account? Sign in'
-                    : 'New here? Create an account'}
-                </button>
-                {runtime?.demo_mode && (
-                  <div className="demo-login">
-                    <strong>Explore the offline demo</strong>
-                    <p>Two wallets. Three networks. Synthetic balances.</p>
-                    <button
-                      className="secondary"
-                      onClick={() => {
-                        setRegister(false);
-                        setEmail('demo@walletguard.local');
-                        setPassword('WalletGuard-Demo-2026!');
-                      }}
-                    >
-                      Fill demo credentials
-                    </button>
-                    <small>
-                      Defaults can be changed in server configuration.
-                    </small>
+
+              <section className="landing-story" id="work">
+                <div className="story-art" aria-hidden="true">
+                  <div className="story-coin story-coin-one">?</div>
+                  <div className="story-coin story-coin-two">?</div>
+                  <div className="story-grid-line" />
+                </div>
+                <div className="story-copy" id="services">
+                  <div className="eyebrow">A CLEARER KIND OF CRYPTO</div>
+                  <h2>Built around your wallet.</h2>
+                  <p>
+                    Follow supported networks, understand token permissions and
+                    keep a careful record of your portfolio in one place.
+                  </p>
+                  <div className="story-links">
+                    <span>
+                      <Icon name="overview" /> Live portfolio
+                    </span>
+                    <span>
+                      <Icon name="shield" /> Approval insights
+                    </span>
+                    <span>
+                      <Icon name="report" /> Accounting and tax
+                    </span>
                   </div>
-                )}
+                  <div className="scope-note" id="blog">
+                    Watch-only by design. Wallet signatures stay in your own
+                    connected wallet.
+                  </div>
+                </div>
+              </section>
+
+              <section className="auth-entry" id="login">
+                <div className="auth-entry-copy">
+                  <div className="eyebrow">YOUR ONCHAIN WORKSPACE</div>
+                  <h2>See the whole picture.</h2>
+                  <p>Sign in to keep exploring your wallets and approvals.</p>
+                </div>
+                <section className="panel login-panel">
+                  <div className="login-heading-icon">
+                    <Icon name="lock" />
+                  </div>
+                  <div className="eyebrow">WELCOME TO WALLETGUARD</div>
+                  <h2>
+                    {register ? 'Create your account' : 'Open your workspace'}
+                  </h2>
+                  <p className="muted">
+                    {register
+                      ? 'Use an app password, unrelated to any wallet.'
+                      : 'Sign in with your WalletGuard account.'}
+                  </p>
+                  <form onSubmit={authenticate}>
+                    <label htmlFor="email">Email address</label>
+                    <input
+                      id="email"
+                      type="email"
+                      autoComplete="username"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      required
+                      maxLength={254}
+                    />
+                    <label htmlFor="password">App password</label>
+                    <input
+                      id="password"
+                      type="password"
+                      autoComplete={
+                        register ? 'new-password' : 'current-password'
+                      }
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      minLength={register ? 12 : 1}
+                      maxLength={128}
+                      required
+                    />
+                    {error && (
+                      <div className="error" role="alert">
+                        {error}
+                      </div>
+                    )}
+                    <button
+                      className="primary full-width"
+                      disabled={busy || !runtime}
+                    >
+                      {busy
+                        ? 'Please wait'
+                        : register
+                          ? 'Create account'
+                          : 'Sign in'}
+                    </button>
+                  </form>
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      setRegister(!register);
+                      setError('');
+                    }}
+                  >
+                    {register
+                      ? 'Already have an account? Sign in'
+                      : 'New here? Create an account'}
+                  </button>
+                </section>
               </section>
             </div>
           ) : (
             <>
-              <RemoteBoundary>
-                <Suspense
-                  fallback={<p role="status">Loading security module…</p>}
-                >
-                  <WalletTools
-                    walletConnectProjectId={runtime?.walletconnect_project_id}
-                    demoMode={runtime?.demo_mode ?? false}
-                    request={request}
-                    onWatchlistChange={() =>
-                      setWatchlistRevision((value) => value + 1)
+              {/* Keep mounted views resident so wallet sessions, drafts and SSE survive navigation. */}
+              <div
+                className="workspace-view"
+                data-workspace-section="portfolio"
+                role="region"
+                aria-label="Portfolio section"
+                hidden={activeSection !== 'portfolio'}
+              >
+                <section className="workspace-hero">
+                  <div>
+                    <div className="eyebrow">
+                      A LITTLE PERSPECTIVE GOES A LONG WAY
+                    </div>
+                    <h1>
+                      Your onchain
+                      <br />
+                      <span>command center.</span>
+                    </h1>
+                    <p>
+                      Your assets, permissions and activity.
+                      <br />
+                      Connected in one watch-only workspace.
+                    </p>
+                    <div className="hero-links">
+                      <a
+                        href="#approval-guard"
+                        onClick={(event) => navigate(event, 'approval-guard')}
+                      >
+                        Review permissions <Icon name="arrow" />
+                      </a>
+                      <a
+                        href="#alerts"
+                        onClick={(event) => navigate(event, 'alerts')}
+                      >
+                        Explore alerts <Icon name="arrow" />
+                      </a>
+                    </div>
+                  </div>
+                  <div className="network-art" aria-hidden="true">
+                    <div className="orbit orbit-outer" />
+                    <div className="orbit orbit-inner" />
+                    <span className="orbit-node orbit-eth">Ξ</span>
+                    <span className="orbit-node orbit-pol">P</span>
+                    <span className="orbit-node orbit-sep">S</span>
+                    <span className="orbit-center">
+                      <Icon name="shield" />
+                    </span>
+                    <span className="orbit-caption">
+                      YOUR WALLET. YOUR CONTROL.
+                    </span>
+                  </div>
+                </section>
+                <RemoteBoundary>
+                  <Suspense
+                    fallback={
+                      <section className="panel" role="status">
+                        Loading portfolio module…
+                      </section>
                     }
-                  />
-                </Suspense>
-              </RemoteBoundary>
-              <RemoteBoundary>
-                <Suspense
-                  fallback={
-                    <section className="panel" role="status">
-                      Loading portfolio module…
-                    </section>
-                  }
+                  >
+                    <Portfolio
+                      key={watchlistRevision}
+                      request={request}
+                      demoMode={runtime?.demo_mode ?? false}
+                    />
+                  </Suspense>
+                </RemoteBoundary>
+                <TokenTools
+                  request={request}
+                  demoMode={runtime?.demo_mode ?? false}
+                  onChange={() => setWatchlistRevision((value) => value + 1)}
+                />
+              </div>
+              <div
+                className="workspace-view"
+                data-workspace-section="approval-guard"
+                role="region"
+                aria-label="Approval Guard section"
+                hidden={activeSection !== 'approval-guard'}
+              >
+                <SectionHeading
+                  eyebrow="PERMISSION INTELLIGENCE"
+                  title="Approval Guard"
+                  description="Connect your wallet, review token permissions and manage supported Sepolia approvals."
+                />
+                <RemoteBoundary>
+                  <Suspense
+                    fallback={<p role="status">Loading security module…</p>}
+                  >
+                    <WalletTools
+                      active={activeSection === 'approval-guard'}
+                      walletConnectProjectId={runtime?.walletconnect_project_id}
+                      demoMode={runtime?.demo_mode ?? false}
+                      request={request}
+                      onWatchlistChange={() =>
+                        setWatchlistRevision((value) => value + 1)
+                      }
+                    />
+                  </Suspense>
+                </RemoteBoundary>
+              </div>
+              <div
+                className="workspace-view"
+                data-workspace-section="accounting"
+                role="region"
+                aria-label="Accounting section"
+                hidden={activeSection !== 'accounting'}
+              >
+                <SectionHeading
+                  eyebrow="EVERY TRADE, ACCOUNTED FOR"
+                  title="Accounting"
+                  description="Record acquisitions and sales, review your cost basis and export your FIFO ledger."
+                />
+                <Accounting request={request} />
+                <a
+                  className="section-shortcut"
+                  href="#tax"
+                  onClick={(event) => navigate(event, 'tax')}
                 >
-                  <Portfolio
-                    key={watchlistRevision}
-                    request={request}
-                    demoMode={runtime?.demo_mode ?? false}
-                  />
-                </Suspense>
-              </RemoteBoundary>
-              <TokenTools
-                request={request}
-                demoMode={runtime?.demo_mode ?? false}
-                onChange={() => setWatchlistRevision((value) => value + 1)}
-              />
-              <Accounting request={request} />
-              <TaxReports request={request} />
-              <RemoteBoundary>
-                <Suspense
-                  fallback={<p role="status">Loading alerts module…</p>}
+                  Go to year-end tax reports <Icon name="arrow" />
+                </a>
+              </div>
+              <div
+                className="workspace-view"
+                data-workspace-section="tax"
+                role="region"
+                aria-label="Tax reports section"
+                hidden={activeSection !== 'tax'}
+              >
+                <SectionHeading
+                  eyebrow="READY WHEN YOU NEED IT"
+                  title="Tax reports"
+                  description="Create year-end FIFO reports from your recorded trades, then download CSV or ERP payloads."
+                />
+                <TaxReports request={request} />
+                <a
+                  className="section-shortcut"
+                  href="#accounting"
+                  onClick={(event) => navigate(event, 'accounting')}
                 >
-                  <Alerts
-                    notify={notifyAlert}
-                    request={request}
-                    subscribe={subscribe}
-                    demoMode={runtime?.demo_mode ?? false}
-                  />
-                </Suspense>
-              </RemoteBoundary>
+                  Manage your acquisition ledger <Icon name="arrow" />
+                </a>
+              </div>
+              <div
+                className="workspace-view"
+                data-workspace-section="assistant"
+                role="region"
+                aria-label="AI Assistant section"
+                hidden={activeSection !== 'assistant'}
+              >
+                <SectionHeading
+                  eyebrow="YOUR WALLETGUARD COPILOT"
+                  title="AI Assistant"
+                  description="Ask questions across your wallets, balances, approvals, alerts, activity and accounting. WalletGuard data coverage stays explicit."
+                />
+                <Assistant
+                  request={request}
+                  active={activeSection === 'assistant'}
+                  connection={walletConnection}
+                />
+              </div>
+              <div
+                className="workspace-view"
+                data-workspace-section="alerts"
+                role="region"
+                aria-label="Alerts section"
+                hidden={activeSection !== 'alerts'}
+              >
+                <SectionHeading
+                  eyebrow="STAY ONE STEP INFORMED"
+                  title="Alerts"
+                  description="Manage your rules, follow incoming notifications and inspect the event pipeline."
+                />
+                <RemoteBoundary>
+                  <Suspense
+                    fallback={<p role="status">Loading alerts module…</p>}
+                  >
+                    <Alerts
+                      notify={notifyAlert}
+                      request={request}
+                      subscribe={subscribe}
+                      demoMode={runtime?.demo_mode ?? false}
+                    />
+                  </Suspense>
+                </RemoteBoundary>
+              </div>
             </>
           )}
         </main>

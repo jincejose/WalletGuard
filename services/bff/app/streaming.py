@@ -11,6 +11,7 @@ TOPICS = {
     "price": "walletguard.market.prices.v1",
     "transfer": "walletguard.chain.transfers.v1",
     "approval": "walletguard.chain.approvals.v1",
+    "network_change": "walletguard.chain.network.v1",
     "failure": "walletguard.retry.v1",
     "tax": "walletguard.tax.exports.v1",
 }
@@ -43,9 +44,14 @@ def evaluate(event):
         raise ValueError("Invalid event ID")
     if db.session.get(ProcessedEvent, event_id):
         return []
-    rules = db.session.scalars(
-        db.select(AlertRule).filter_by(chain_id=event.get("chain_id"), enabled=True)
-    ).all()
+    if event.get("kind") == "network_change":
+        rules = db.session.scalars(
+            db.select(AlertRule).filter_by(kind="network_change", enabled=True)
+        ).all()
+    else:
+        rules = db.session.scalars(
+            db.select(AlertRule).filter_by(chain_id=event.get("chain_id"), enabled=True)
+        ).all()
     triggered = []
     for rule in rules:
         if event.get("user_id") and rule.user_id != event["user_id"]:
@@ -62,6 +68,8 @@ def evaluate(event):
         matched = False
         if kind == "gas" and rule.kind == "gas_below":
             matched = Decimal(event["gas_gwei"]) < Decimal(rule.threshold)
+        elif kind == "gas" and rule.kind == "high_gas_fee":
+            matched = Decimal(event["gas_gwei"]) > Decimal(rule.threshold)
         elif (
             kind == "price"
             and rule.kind in ("price_above", "price_below")
@@ -85,6 +93,22 @@ def evaluate(event):
             and rule.asset in ("native", event.get("asset"))
         ):
             matched = int(event["risk_score"]) >= Decimal(rule.threshold)
+        elif kind == "approval" and rule.kind == "unlimited_allowance":
+            matched = int(event.get("allowance_raw", "0")) >= 2**255
+        elif kind == "approval" and rule.kind == "unverified_contract":
+            matched = event.get("verification_status") == "unverified"
+        elif kind in ("approval", "transfer") and rule.kind == "suspicious_transaction":
+            matched = bool(event.get("suspicious") or event.get("blocklisted")) or int(
+                event.get("risk_score", 0)
+            ) >= Decimal(rule.threshold)
+        elif kind == "approval" and rule.kind == "dangerous_permission":
+            active = int(event.get("current_allowance_raw", event.get("allowance_raw", "0"))) > 0
+            matched = active and (
+                int(event.get("risk_score", 0)) >= Decimal(rule.threshold)
+                or bool(event.get("blocklisted"))
+            )
+        elif kind == "network_change" and rule.kind == "network_change":
+            matched = event.get("from_chain_id") != event.get("to_chain_id")
         else:
             continue
         edge = kind in ("gas", "price") and not event.get("simulated")
@@ -96,7 +120,12 @@ def evaluate(event):
                 "simulated": event.get("simulated", False),
                 "message": (
                     f"{'Simulated ' if event.get('simulated') else ''}"
-                    f"{rule.kind.replace('_', ' ')} alert on chain {rule.chain_id}"
+                    + (
+                        f"Wallet network changed from chain {event.get('from_chain_id')} "
+                        f"to {event.get('to_chain_id')}"
+                        if rule.kind == "network_change"
+                        else f"{rule.kind.replace('_', ' ')} alert on chain {rule.chain_id}"
+                    )
                 ),
                 "details": event,
             }

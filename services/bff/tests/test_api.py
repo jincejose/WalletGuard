@@ -97,8 +97,15 @@ def test_seed_aggregation_cache_and_immediate_membership_changes(app, client, ca
     first = client.get("/api/v1/portfolio?source=demo", headers=headers)
     assert first.status_code == 200
     assert first.json["simulated"] is True
-    assert len(first.json["wallets"]) == 2
-    assert Decimal(first.json["total_value_usd"]) == Decimal("3840")
+    assert len(first.json["wallets"]) == 4
+    assert len(first.json["wallet_breakdown"]) == 4
+    accounting = client.get("/api/v1/accounting", headers=headers).json
+    assert len(accounting["trades"]) == 3
+    assert accounting["trades"][-1]["realized_gain_usd"] == "1962.5"
+    assert Decimal(first.json["total_value_usd"]) == Decimal("6852")
+    assert sum(
+        Decimal(wallet["total_value_usd"]) for wallet in first.json["wallet_breakdown"]
+    ) == Decimal("6852")
     assert {entry["chain_id"] for entry in first.json["holdings"]} == {1, 137, 11155111}
     assert (
         client.get("/api/v1/portfolio?source=demo", headers=headers).json["holdings"]
@@ -108,12 +115,12 @@ def test_seed_aggregation_cache_and_immediate_membership_changes(app, client, ca
     assert any(getattr(record, "data", {}).get("result") == "hit" for record in caplog.records)
     assert 0 < app.extensions["redis"].ttl(f"balances:demo:v1:{DEMO_ADDRESSES[0]}") <= 20
     client.delete(f"/api/v1/wallets/{first.json['wallets'][0]['id']}", headers=headers)
-    assert len(client.get("/api/v1/portfolio?source=demo", headers=headers).json["wallets"]) == 1
+    assert len(client.get("/api/v1/portfolio?source=demo", headers=headers).json["wallets"]) == 3
     assert (
         Decimal(
             client.get("/api/v1/portfolio?source=demo", headers=headers).json["total_value_usd"]
         )
-        < 3840
+        < 6852
     )
 
 
@@ -158,6 +165,9 @@ def test_openapi_offline_swagger_metrics_and_correlation(client, headers):
 def test_unknown_addresses_and_live_mode_never_invent_balances(app, client, headers):
     client.post("/api/v1/wallets", headers=headers, json={"label": "Unknown", "address": ADDRESS})
     assert client.get("/api/v1/portfolio", headers=headers).json["holdings"] == []
+    unavailable = client.get("/api/v1/portfolio", headers=headers).json
+    assert unavailable["wallet_breakdown"][0]["total_value_usd"] is None
+    assert unavailable["wallet_breakdown"][0]["total_is_partial"] is True
     app.config["DEMO_MODE"] = False
     response = client.get("/api/v1/portfolio", headers=headers)
     assert response.json["simulated"] is False

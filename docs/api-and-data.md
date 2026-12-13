@@ -4,35 +4,57 @@ Swagger/OpenAPI are served locally at `/docs` and `/openapi.json`. Unless noted,
 routes below require an access JWT in `Authorization: Bearer ...`. App tokens are
 kept in memory. Signing material is not part of any request/schema.
 
-| Method | `/api/v1` path | Purpose |
-|---|---|---|
-| POST | `/auth/register`, `/auth/login` | Public app authentication with validated email/password |
-| POST | `/auth/refresh` | Refresh-JWT authenticated session renewal |
-| GET | `/auth/me` | Current app user |
-| GET | `/runtime` | Public demo availability, milestone and public WalletConnect project ID |
-| GET/POST | `/wallets` | Owner-scoped public-address watchlist |
-| DELETE | `/wallets/{id}` | Remove owned address |
-| GET | `/portfolio?source=live\|demo` | Aggregate supported balances, quotes, reconciliation-aware P/L and coverage |
-| GET | `/chains` | Supported networks/explorers/configuration status |
-| GET/POST | `/tokens` | Catalog + custom watchlist; add token using RPC-verified metadata |
-| DELETE | `/tokens/{chain_id}/{address}` | Remove owned custom token; built-in catalog remains |
-| GET | `/gas?source=live\|demo` | Cached actual gas quotes or labelled fixtures |
-| POST | `/approvals/discover` | Owned wallet, chain, optional start block and source; bounded event scan + live confirmation |
-| POST | `/approvals/check` | Exact owned owner/token/spender allowance and risk; Sepolia-only revoke transaction |
-| GET/POST | `/accounting` | FIFO ledger report / exact decimal manual trade |
-| DELETE | `/accounting/{id}` | Remove owned trade only if remaining chronological ledger stays valid |
-| GET | `/accounting/export.csv` | Authenticated complete FIFO ledger CSV |
-| GET/POST | `/tax-exports` | Saved export list / generate immutable report for a UTC disposal year |
-| GET | `/tax-exports/{id}/csv`, `/tax-exports/{id}/erp` | Owner-scoped year-end CSV or ERP JSON |
-| GET/POST | `/alert-rules` | List/create owned rules |
-| PUT/DELETE | `/alert-rules/{id}` | Replace/edit/pause/enable or delete an owned rule |
-| GET | `/notifications` | Latest 100 owned durable notifications |
-| PATCH | `/notifications/{id}` | Set owned notification read/unread state |
-| GET | `/notifications/stream` | Authenticated SSE; resume with `Last-Event-ID` header |
-| POST | `/demo/simulations/{kind}` | Demo-only outbox enqueue: gas-drop, transfer, risky-approval, price-target, failure |
-| POST | `/demo/monitoring-alert` | Demo-only operational gauge enable/clear |
-| GET | `/dead-letters` | Broker-backed, user-filtered recent failed-event metadata |
-| GET | `/indexing/status` | Explicit confirmed-block indexing checkpoints/coverage |
+| Method     | `/api/v1` path                                   | Purpose                                                                                      |
+| ---------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| POST       | `/auth/register`, `/auth/login`                  | Public app authentication with validated email/password                                      |
+| POST       | `/auth/refresh`                                  | Refresh-JWT authenticated session renewal                                                    |
+| GET        | `/auth/me`                                       | Current app user                                                                             |
+| GET        | `/runtime`                                       | Public demo availability, milestone and public WalletConnect project ID                      |
+| GET/POST   | `/wallets`                                       | Owner-scoped public-address watchlist                                                        |
+| DELETE     | `/wallets/{id}`                                  | Remove owned address                                                                         |
+| GET        | `/portfolio?source=live\|demo`                   | Aggregate supported balances, quotes, reconciliation-aware P/L and coverage                  |
+| GET        | `/chains`                                        | Supported networks/explorers/configuration status                                            |
+| GET/POST   | `/tokens`                                        | Catalog + custom watchlist; add token using RPC-verified metadata                            |
+| DELETE     | `/tokens/{chain_id}/{address}`                   | Remove owned custom token; built-in catalog remains                                          |
+| GET        | `/gas?source=live\|demo`                         | Cached actual gas quotes or labelled fixtures                                                |
+| POST       | `/approvals/discover`                            | Owned wallet, chain, optional start block and source; bounded event scan + live confirmation |
+| POST       | `/approvals/check`                               | Exact owned owner/token/spender allowance and risk; Sepolia-only revoke transaction          |
+| GET/POST   | `/accounting`                                    | FIFO ledger report / exact decimal manual trade                                              |
+| DELETE     | `/accounting/{id}`                               | Remove owned trade only if remaining chronological ledger stays valid                        |
+| GET        | `/accounting/export.csv`                         | Authenticated complete FIFO ledger CSV                                                       |
+| GET/POST   | `/tax-exports`                                   | Saved export list / generate immutable report for a UTC disposal year                        |
+| GET        | `/tax-exports/{id}/csv`, `/tax-exports/{id}/erp` | Owner-scoped year-end CSV or ERP JSON                                                        |
+| GET/POST   | `/alert-rules`                                   | List/create owned rules                                                                      |
+| PUT/DELETE | `/alert-rules/{id}`                              | Replace/edit/pause/enable or delete an owned rule                                            |
+| GET        | `/notifications`                                 | Latest 100 owned durable notifications                                                       |
+| PATCH      | `/notifications/{id}`                            | Set owned notification read/unread state                                                     |
+| GET        | `/assistant/summary`                             | WalletGuard live snapshot, watchlist, alerts, trades and registry context                    |
+| GET        | `/assistant/activity?wallet_id=…&chain_id=…`     | Bounded Etherscan V2 normal transaction + ERC-20 transfer history                            |
+| POST       | `/assistant/chat`                                | Read-only guided reply grounded in caller-owned context; uses OpenAI when configured         |
+| GET        | `/notifications/stream`                          | Authenticated SSE; resume with `Last-Event-ID` header                                        |
+| POST       | `/demo/simulations/{kind}`                       | Demo-only outbox enqueue: gas-drop, transfer, risky-approval, price-target, failure          |
+| POST       | `/demo/monitoring-alert`                         | Demo-only operational gauge enable/clear                                                     |
+| GET        | `/dead-letters`                                  | Broker-backed, user-filtered recent failed-event metadata                                    |
+| GET        | `/indexing/status`                               | Explicit confirmed-block indexing checkpoints/coverage                                       |
+
+## Custom contract API
+
+These endpoints also require the app access JWT:
+
+| Method | `/api/v1/registry` path          | Purpose                                                                                  |
+| ------ | -------------------------------- | ---------------------------------------------------------------------------------------- |
+| GET    | (root)                           | Local and public Sepolia deployment status with runtime checks                           |
+| POST   | `/deployment-transaction`        | Prepare creation bytecode for a wallet-signed Sepolia deployment                         |
+| POST   | `/deployments`                   | Confirm a mined creation transaction, verify sender/bytecode and save the public address |
+| GET    | `/spender?owner=...&spender=...` | Read a wallet's on-chain Sepolia preference                                              |
+| POST   | `/preference-transaction`        | Prepare a caller-owned block/unblock transaction on Sepolia                              |
+| GET    | `/receipts/{transaction_hash}`   | Pending/confirmed/reverted state for a Sepolia transaction                               |
+
+The local registry API is read-only. Automatic deployment is restricted to chain
+31337 using a node-managed development account. Public Sepolia deployment and
+updates require the connected wallet's signature. Registry deployment metadata is
+stored in MongoDB per app user; runtime bytecode must match the compiled artifact.
+See [contract source/deployment guide](../contracts/README.md).
 
 Operational public-local routes: `/health/live`, `/health/ready`, `/metrics`.
 Errors include a trusted correlation ID in JSON/headers. Validation failures use

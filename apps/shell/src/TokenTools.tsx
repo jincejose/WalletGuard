@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import type { ApiRequest } from '@walletguard/contracts';
 import { networks, walletError } from './wallet';
 
@@ -21,6 +27,8 @@ export default function TokenTools({
   const [tokens, setTokens] = useState<Token[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [gasBusy, setGasBusy] = useState(false);
+  const gasController = useRef<AbortController | null>(null);
   const [gas, setGas] = useState<{
     simulated: boolean;
     networks: { chain_id: number; gas_gwei: string | null; status: string }[];
@@ -36,6 +44,25 @@ export default function TokenTools({
   useEffect(() => {
     void load().catch((cause) => setError(walletError(cause)));
   }, [load]);
+  useEffect(() => () => gasController.current?.abort(), []);
+  async function refreshGas() {
+    gasController.current?.abort();
+    const controller = new AbortController();
+    gasController.current = controller;
+    setGasBusy(true);
+    setError('');
+    try {
+      const result = await request<{ data: NonNullable<typeof gas> }>(
+        `/gas?source=${source}`,
+        { signal: controller.signal },
+      );
+      if (!controller.signal.aborted) setGas(result.data);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(walletError(cause));
+    } finally {
+      if (gasController.current === controller) setGasBusy(false);
+    }
+  }
   async function act(operation: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -132,6 +159,8 @@ export default function TokenTools({
           <select
             value={source}
             onChange={(event) => {
+              gasController.current?.abort();
+              setGasBusy(false);
               setSource(event.target.value);
               setGas(null);
             }}
@@ -140,20 +169,7 @@ export default function TokenTools({
             {demoMode && <option value="demo">Offline demo gas</option>}
           </select>
         </label>
-        <button
-          disabled={busy}
-          onClick={() =>
-            void act(async () =>
-              setGas(
-                (
-                  await request<{ data: NonNullable<typeof gas> }>(
-                    `/gas?source=${source}`,
-                  )
-                ).data,
-              ),
-            )
-          }
-        >
+        <button disabled={busy || gasBusy} onClick={() => void refreshGas()}>
           Refresh gas fees
         </button>
       </div>

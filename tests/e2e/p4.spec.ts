@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { fillDemoCredentials, openSection } from './navigation';
 
 test('three independent remotes, notification permission and WalletConnect setup feedback', async ({
   page,
@@ -15,9 +16,10 @@ test('three independent remotes, notification permission and WalletConnect setup
         loaded.add(name);
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Fill demo credentials' }).click();
-  await page.getByRole('button', { name: 'Sign in →', exact: true }).click();
+  await fillDemoCredentials(page);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByTestId('portfolio-remote')).toBeVisible();
+  await openSection(page, 'alerts');
   await expect(page.getByTestId('alerts-panel')).toBeVisible();
   await expect.poll(() => loaded.size).toBe(3);
   await page
@@ -28,6 +30,7 @@ test('three independent remotes, notification permission and WalletConnect setup
   ).toBeVisible();
   const runtime = await page.request.get('/api/v1/runtime');
   if (!(await runtime.json()).walletconnect_project_id) {
+    await openSection(page, 'approval-guard');
     await page
       .getByRole('button', {
         name: 'Connect with WalletConnect (QR/mobile)',

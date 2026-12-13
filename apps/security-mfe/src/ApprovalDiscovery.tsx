@@ -128,7 +128,7 @@ export default function ApprovalDiscovery({
           )}
           {data.approvals.map((report) => (
             <div
-              className="wallet-entry"
+              className={`wallet-entry approval-result risk-${report.risk}`}
               key={`${report.chain_id}:${report.owner}:${report.token}:${report.spender}`}
             >
               <strong>

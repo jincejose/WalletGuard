@@ -52,6 +52,7 @@ class HoldingSchema(Schema):
 
 class PortfolioSchema(Schema):
     wallets = fields.List(fields.Nested(WalletSchema), required=True)
+    wallet_breakdown = fields.List(fields.Dict(), required=True)
     holdings = fields.List(fields.Nested(HoldingSchema), required=True)
     total_value_usd = fields.String(required=True)
     simulated = fields.Boolean(required=True)
@@ -125,6 +126,8 @@ class ApprovalSchema(Schema):
     verification_status = fields.String()
     blocklisted = fields.Boolean()
     simulated = fields.Boolean()
+    personal_blocklisted = fields.Boolean()
+    registry_check_status = fields.String()
 
 
 class DiscoverySchema(Schema):
@@ -140,7 +143,7 @@ class TokenInputSchema(Schema):
 
 
 class TaxYearSchema(Schema):
-    year = fields.Integer(required=True, validate=validate.Range(min=1970, max=2100))
+    year = fields.Integer(required=True, strict=True, validate=validate.Range(min=1970, max=2100))
 
 
 class ObjectSchema(Schema):

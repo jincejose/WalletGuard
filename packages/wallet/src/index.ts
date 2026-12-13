@@ -34,7 +34,15 @@ export async function mobileWallet(
       optionalNamespaces: {
         eip155: {
           chains: ['eip155:1', 'eip155:137', 'eip155:11155111'],
-          methods: ['eth_sendTransaction', 'wallet_switchEthereumChain'],
+          methods: [
+            'eth_accounts',
+            'eth_chainId',
+            'eth_estimateGas',
+            'eth_gasPrice',
+            'eth_getBalance',
+            'eth_sendTransaction',
+            'wallet_switchEthereumChain',
+          ],
           events: ['accountsChanged', 'chainChanged'],
           rpcMap: Object.fromEntries(
             networks.map((network) => [network.id, network.rpc]),
@@ -146,6 +154,78 @@ export function accountsFrom(value: unknown): string[] {
     : [];
 }
 
+export interface SepoliaFeeEstimate {
+  gas_limit: string;
+  gas_price_gwei: string;
+  fee_eth: string;
+  balance_eth: string;
+  has_balance: boolean;
+  sufficient_balance: boolean;
+}
+
+function rpcBigInt(value: unknown, label: string): bigint {
+  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]+$/.test(value))
+    throw new Error(`Wallet could not estimate ${label}.`);
+  return BigInt(value);
+}
+
+function formatUnits(value: bigint, decimals: number, places: number) {
+  const base = 10n ** BigInt(decimals);
+  const whole = value / base;
+  const fraction = (value % base)
+    .toString()
+    .padStart(decimals, '0')
+    .slice(0, places)
+    .replace(/0+$/, '');
+  return fraction ? `${whole}.${fraction}` : whole.toString();
+}
+
+export async function estimateSepoliaFee(
+  provider: EvmProvider,
+  owner: string,
+  transaction: Record<string, string>,
+): Promise<SepoliaFeeEstimate> {
+  const accounts = accountsFrom(
+    await provider.request({ method: 'eth_accounts' }),
+  );
+  const chain = await provider.request({ method: 'eth_chainId' });
+  if (!accounts[0] || accounts[0].toLowerCase() !== owner.toLowerCase())
+    throw new Error(
+      'Wallet account changed. Reconnect before reviewing this transaction.',
+    );
+  if (typeof chain !== 'string' || BigInt(chain) !== 11155111n)
+    throw new Error(
+      'Switch your wallet to Sepolia to estimate this transaction.',
+    );
+  if (
+    transaction.from.toLowerCase() !== owner.toLowerCase() ||
+    transaction.chainId !== '0xaa36a7' ||
+    transaction.value !== '0x0'
+  )
+    throw new Error('Invalid Sepolia transaction.');
+
+  const [gasRaw, gasPriceRaw, balanceRaw] = await Promise.all([
+    provider.request({ method: 'eth_estimateGas', params: [transaction] }),
+    provider.request({ method: 'eth_gasPrice' }),
+    provider.request({
+      method: 'eth_getBalance',
+      params: [owner, 'latest'],
+    }),
+  ]);
+  const gas = rpcBigInt(gasRaw, 'the transaction gas limit');
+  const gasPrice = rpcBigInt(gasPriceRaw, 'the current gas price');
+  const balance = rpcBigInt(balanceRaw, 'your Sepolia ETH balance');
+  const fee = gas * gasPrice;
+  return {
+    gas_limit: gas.toString(),
+    gas_price_gwei: formatUnits(gasPrice, 9, 6),
+    fee_eth: formatUnits(fee, 18, 10),
+    balance_eth: formatUnits(balance, 18, 10),
+    has_balance: balance > 0n,
+    sufficient_balance: balance >= fee,
+  };
+}
+
 export async function sendSepolia(
   provider: EvmProvider,
   owner: string,
@@ -161,12 +241,15 @@ export async function sendSepolia(
     );
   if (typeof chain !== 'string' || BigInt(chain) !== 11155111n)
     throw new Error('Switch your wallet to Sepolia before signing.');
-  if (
-    transaction.from.toLowerCase() !== owner.toLowerCase() ||
-    transaction.chainId !== '0xaa36a7' ||
-    transaction.value !== '0x0'
-  )
-    throw new Error('Invalid Sepolia transaction.');
+  const estimate = await estimateSepoliaFee(provider, owner, transaction);
+  if (!estimate.has_balance)
+    throw new Error(
+      'This Sepolia wallet has 0 ETH, so it cannot pay transaction gas. Get Sepolia test ETH from a faucet, then retry. No transaction was sent.',
+    );
+  if (!estimate.sufficient_balance)
+    throw new Error(
+      `Insufficient Sepolia ETH for estimated gas (${estimate.fee_eth} ETH). No transaction was sent.`,
+    );
   const hash = await provider.request({
     method: 'eth_sendTransaction',
     params: [transaction],

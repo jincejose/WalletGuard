@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fillDemoCredentials, openSection } from './navigation';
 
 async function register(page: Page) {
   await page.goto('/');
@@ -48,12 +49,15 @@ test('remaining web controls: token add/remove, gas, refreshes, rule cancellatio
   await expect(page.getByText(/^Ethereum: .*gwei$/)).toBeVisible({
     timeout: 45000,
   });
+  await openSection(page, 'approval-guard');
   await page
     .getByRole('button', { name: 'Refresh watched addresses', exact: true })
     .click();
+  await openSection(page, 'tax');
   await page
     .getByRole('button', { name: 'Refresh saved reports', exact: true })
     .click();
+  await openSection(page, 'alerts');
   const alerts = page.getByTestId('alerts-panel');
   await alerts
     .getByRole('button', { name: 'Create alert rule', exact: true })
@@ -107,6 +111,7 @@ test('remaining web controls: token add/remove, gas, refreshes, rule cancellatio
   await expect(
     page.getByRole('button', { name: 'Sign out', exact: true }),
   ).toBeVisible();
+  await openSection(page, 'approval-guard');
   await expect(
     page.getByRole('link', { name: 'Aave ↗', exact: true }),
   ).toHaveAttribute('href', 'https://app.aave.com/');
@@ -152,6 +157,7 @@ test('a failed remote shows a working reload recovery path', async ({
     route.fulfill({ status: 503, body: 'Temporarily unavailable' }),
   );
   await register(page);
+  await openSection(page, 'approval-guard');
   await expect(
     page.getByText('A workspace module is unavailable', { exact: true }),
   ).toBeVisible();
@@ -160,8 +166,8 @@ test('a failed remote shows a working reload recovery path', async ({
   await expect(
     page.getByRole('heading', { name: 'Open your workspace', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Fill demo credentials' }).click();
-  await page.getByRole('button', { name: 'Sign in →', exact: true }).click();
+  await fillDemoCredentials(page);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(
     page.getByRole('heading', {
       name: 'Connect wallet & Approval Guard',

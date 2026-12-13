@@ -202,6 +202,21 @@ def main():
                                     owner, chain_id, log["address"].lower(), second
                                 )
                                 event["risk_score"] = report["risk_score"]
+                                event["allowance_raw"] = event["quantity_raw"]
+                                event["current_allowance_raw"] = report["allowance_raw"]
+                                event["verification_status"] = report["verification_status"]
+                                event["blocklisted"] = report["blocklisted"]
+                                event["suspicious"] = bool(report["blocklisted"])
+                                event["risk_reasons"] = report["reasons"]
+                            else:
+                                # This catches explicit operator-blocklist matches;
+                                # it is not a general-purpose fraud classifier.
+                                blocked = {
+                                    address.lower()
+                                    for address in app.config.get("BLOCKLISTED_CONTRACTS", [])
+                                }
+                                event["blocklisted"] = second in blocked or event["asset"] in blocked
+                                event["suspicious"] = event["blocklisted"]
                             mongo.chain_events.update_one(
                                 {"_id": event_id},
                                 {

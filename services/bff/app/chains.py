@@ -117,17 +117,38 @@ def rpc_batch(url, calls):
         {"jsonrpc": "2.0", "id": i, "method": method, "params": params}
         for i, (method, params) in enumerate(calls)
     ]
-    result = fetch_json(url, payload)
-    if not isinstance(result, list) or len(result) != len(calls):
-        raise ProviderError("Invalid RPC batch response.")
-    if any(not isinstance(item, dict) or type(item.get("id")) is not int for item in result):
-        raise ProviderError("Invalid RPC response ID.")
-    by_id = {item["id"]: item for item in result}
-    if set(by_id) != set(range(len(calls))) or any(
-        "error" in item or "result" not in item for item in result
-    ):
+    try:
+        result = fetch_json(url, payload)
+    except ProviderError:
+        return [_rpc_single(url, method, params) for method, params in calls]
+    valid_batch = (
+        isinstance(result, list)
+        and len(result) == len(calls)
+        and all(isinstance(item, dict) and type(item.get("id")) is int for item in result)
+    )
+    if valid_batch:
+        by_id = {item["id"]: item for item in result}
+        valid_batch = set(by_id) == set(range(len(calls))) and all(
+            "error" not in item and "result" in item for item in result
+        )
+        if valid_batch:
+            return [by_id[i]["result"] for i in range(len(calls))]
+    # Some public RPC gateways intermittently reject JSON-RPC batches while
+    # accepting the same read calls individually. Reissue the bounded reads
+    # one at a time before surfacing a provider error.
+    return [_rpc_single(url, method, params) for method, params in calls]
+
+
+def _rpc_single(url, method, params):
+    result = fetch_json(
+        url,
+        {"jsonrpc": "2.0", "id": 0, "method": method, "params": params},
+    )
+    if not isinstance(result, dict) or result.get("id") != 0:
+        raise ProviderError("Invalid RPC response.")
+    if "error" in result or "result" not in result:
         raise ProviderError("RPC request was rejected.")
-    return [by_id[i]["result"] for i in range(len(calls))]
+    return result["result"]
 
 
 def verified_rpc(chain_id):
@@ -198,7 +219,7 @@ def live_snapshot(addresses, tokens=None):
         }
         url = config[info["rpc_key"]]
         if not url:
-            return {**status, "detail": "RPC provider is not configured."}, []
+            return {**status, "detail": "RPC provider is not configured."}, [], {}
         try:
             verify_chain(url, chain_id)
             block = rpc_batch(url, [("eth_blockNumber", [])])[0]
@@ -206,10 +227,21 @@ def live_snapshot(addresses, tokens=None):
             balances = rpc_batch(
                 url, [("eth_getBalance", [address, block]) for address in addresses]
             )
+            wallet_holdings = {address.lower(): [] for address in addresses}
             with localcontext() as ctx:
                 ctx.prec = 100
-                quantity = sum(
-                    (Decimal(uint(value)) / Decimal(10**18) for value in balances), Decimal(0)
+                quantities = [Decimal(uint(value)) / Decimal(10**18) for value in balances]
+                quantity = sum(quantities, Decimal(0))
+            for address, wallet_quantity in zip(addresses, quantities, strict=True):
+                wallet_holdings[address.lower()].append(
+                    {
+                        "chain_id": chain_id,
+                        "chain": info["name"],
+                        "symbol": info["symbol"],
+                        "token_address": "native",
+                        "quantity": str(wallet_quantity),
+                        "price_id": info["price_id"],
+                    }
                 )
             holdings = [
                 {
@@ -244,10 +276,24 @@ def live_snapshot(addresses, tokens=None):
                     )
                     with localcontext() as ctx:
                         ctx.prec = 100
-                        quantity = sum(
-                            (Decimal(uint(value)) for value in balances), Decimal(0)
-                        ) / Decimal(10 ** token["decimals"])
+                        quantities = [
+                            Decimal(uint(value)) / Decimal(10 ** token["decimals"])
+                            for value in balances
+                        ]
+                        quantity = sum(quantities, Decimal(0))
                     if quantity:
+                        for address, wallet_quantity in zip(addresses, quantities, strict=True):
+                            if wallet_quantity:
+                                wallet_holdings[address.lower()].append(
+                                    {
+                                        "chain_id": chain_id,
+                                        "chain": info["name"],
+                                        "symbol": token["symbol"],
+                                        "token_address": token["address"],
+                                        "quantity": str(wallet_quantity),
+                                        "price_id": token.get("price_id"),
+                                    }
+                                )
                         holdings.append(
                             {
                                 "chain_id": chain_id,
@@ -260,36 +306,50 @@ def live_snapshot(addresses, tokens=None):
                         )
                 except ProviderError:
                     errors.append(token["symbol"])
-            return {
-                **status,
-                "status": "partial" if errors else "ok",
-                "block_number": block_number,
-                "detail": "Native + catalog/watched ERC-20 balances."
-                + (" Unavailable tokens: " + ", ".join(errors) if errors else ""),
-            }, holdings
+            return (
+                {
+                    **status,
+                    "status": "partial" if errors else "ok",
+                    "block_number": block_number,
+                    "detail": "Native + catalog/watched ERC-20 balances."
+                    + (" Unavailable tokens: " + ", ".join(errors) if errors else ""),
+                },
+                holdings,
+                wallet_holdings,
+            )
         except ProviderError as exc:
-            return {**status, "detail": str(exc)}, []
+            return {**status, "detail": str(exc)}, [], {}
 
     if not addresses:
-        return {"holdings": [], "networks": [], "as_of": datetime.now(UTC).isoformat()}
+        return {
+            "holdings": [],
+            "wallet_holdings": {},
+            "networks": [],
+            "as_of": datetime.now(UTC).isoformat(),
+        }
     identity = json.dumps(
         [sorted(addresses), tokens, [config[info["rpc_key"]] for info in CHAINS.values()]]
     )
-    key = "live:tokens:v2:" + hashlib.sha256(identity.encode()).hexdigest()
+    key = "live:tokens:v3:" + hashlib.sha256(identity.encode()).hexdigest()
 
     def load():
         with ThreadPoolExecutor(max_workers=3) as pool:
             results = list(pool.map(read_chain, CHAINS.items()))
         return {
-            "networks": [status for status, _ in results],
-            "holdings": [holding for _, holdings in results for holding in holdings],
+            "networks": [status for status, _, _ in results],
+            "holdings": [holding for _, holdings, _ in results for holding in holdings],
+            "wallet_holdings": {
+                address: holdings
+                for _, _, wallet_holdings in results
+                for address, holdings in wallet_holdings.items()
+            },
             "as_of": datetime.now(UTC).isoformat(),
         }
 
     snapshot = cached("live_balances", key, load)
     prices = market_prices() if snapshot["holdings"] else {"prices": {}, "as_of": None}
-    holdings = []
-    for holding in snapshot["holdings"]:
+
+    def with_prices(holding):
         price_id = holding.get("price_id")
         price = "0" if holding["chain_id"] == 11155111 else prices["prices"].get(price_id)
         with localcontext() as ctx:
@@ -297,5 +357,16 @@ def live_snapshot(addresses, tokens=None):
             value = (
                 str(Decimal(holding["quantity"]) * Decimal(price)) if price is not None else None
             )
-        holdings.append({**holding, "price_usd": price, "value_usd": value})
-    return {**snapshot, "holdings": holdings, "price_as_of": prices["as_of"]}
+        return {**holding, "price_usd": price, "value_usd": value}
+
+    holdings = [with_prices(holding) for holding in snapshot["holdings"]]
+    wallet_holdings = {
+        address: [with_prices(holding) for holding in entries]
+        for address, entries in snapshot["wallet_holdings"].items()
+    }
+    return {
+        **snapshot,
+        "holdings": holdings,
+        "wallet_holdings": wallet_holdings,
+        "price_as_of": prices["as_of"],
+    }

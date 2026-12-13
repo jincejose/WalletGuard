@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "WalletGuard",
+    "slug": "walletguard-expo-go",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "walletguard",
+    "android": {
+      "package": "com.walletguard.mobileexpo"
+    },
+    "ios": {
+      "bundleIdentifier": "com.walletguard.mobileexpo"
+    }
+  }
+}

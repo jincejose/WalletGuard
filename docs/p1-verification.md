@@ -12,19 +12,19 @@
 
 Environment: Windows, Node 26.15.0, Python 3.14.3, Docker CLI 29.10.1, Compose 5.8.1.
 
-| Check | Result |
-|---|---|
-| `npm install` | Passed; npm audit reported zero known vulnerabilities at installation |
-| Python dev dependency installation in `.venv` | Passed |
-| `npm run typecheck` | Passed |
-| `npm run build` | Passed for remote and shell |
-| `npm run lint` | Passed after formatting |
-| `.venv\Scripts\python.exe -m pytest services/bff/tests -q` | 11 passed, including CLI seeding, app recreation with persisted SQLite state and offline MySQL migration compilation |
-| Ruff check and format check for BFF, migrations, tests and scripts | Passed |
-| Playwright development-server suite | 2 passed: demo login/federation/aggregation/add/remove/logout and mobile registration/empty state |
-| Playwright production-built-assets suite | The same 2 tests passed using Vite preview, not Nginx |
-| `docker compose config --quiet` | Passed using per-user Docker executable |
-| `docker compose up --build --detach --wait --wait-timeout 120` | Attempted; command timed out after 45 seconds without starting the stack |
+| Check                                                              | Result                                                                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `npm install`                                                      | Passed; npm audit reported zero known vulnerabilities at installation                                                |
+| Python dev dependency installation in `.venv`                      | Passed                                                                                                               |
+| `npm run typecheck`                                                | Passed                                                                                                               |
+| `npm run build`                                                    | Passed for remote and shell                                                                                          |
+| `npm run lint`                                                     | Passed after formatting                                                                                              |
+| `.venv\Scripts\python.exe -m pytest services/bff/tests -q`         | 11 passed, including CLI seeding, app recreation with persisted SQLite state and offline MySQL migration compilation |
+| Ruff check and format check for BFF, migrations, tests and scripts | Passed                                                                                                               |
+| Playwright development-server suite                                | 2 passed: demo login/federation/aggregation/add/remove/logout and mobile registration/empty state                    |
+| Playwright production-built-assets suite                           | The same 2 tests passed using Vite preview, not Nginx                                                                |
+| `docker compose config --quiet`                                    | Passed using per-user Docker executable                                                                              |
+| `docker compose up --build --detach --wait --wait-timeout 120`     | Attempted; command timed out after 45 seconds without starting the stack                                             |
 
 ## Defects found and fixed during P1
 
@@ -58,15 +58,15 @@ Pytest/default Playwright use SQLite + mongomock + fakeredis. Their success is *
 
 Firmware virtualization and the Windows hypervisor were available on resumption. WSL 3.0.5.0 was installed. Docker Desktop initially reported `starting`, then the Linux engine responded with server version 29.10.1. No firmware or Windows feature changes were made during this verification session.
 
-| Check | Result |
-|---|---|
-| `docker compose up --build --detach --wait --wait-timeout 180` | Passed; built the Python 3.12 BFF and Node 22/Nginx frontend images and started all five healthy services |
-| `.venv\Scripts\python.exe scripts/smoke_p1.py --restart` | Passed after fixing empty-response parsing; real MySQL/MongoDB/Redis readiness, gateway assets, registration/JWT, wallet CRUD, portfolio and persistence across database/BFF restarts |
-| MongoDB cold read after restart | Passed; smoke script deletes the two Redis balance keys before comparing restored holdings |
-| `$env:E2E_BASE_URL = 'http://127.0.0.1:8080'; npm run test:e2e` | 2 passed against the Compose Nginx gateway: federated demo/watchlist workflow and mobile registration/empty state |
-| `.venv\Scripts\python.exe -m pytest services/bff/tests -q` | 11 passed; these remain mock/SQLite tests, separate from the real integration checks above |
-| Ruff check and format check for BFF, migrations, tests and scripts | Passed; 14 files already formatted |
-| `docker compose ps` and BFF logs | All five services healthy; Gunicorn startup, Redis cache hits/misses and request correlation IDs observed |
+| Check                                                              | Result                                                                                                                                                                                |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker compose up --build --detach --wait --wait-timeout 180`     | Passed; built the Python 3.12 BFF and Node 22/Nginx frontend images and started all five healthy services                                                                             |
+| `.venv\Scripts\python.exe scripts/smoke_p1.py --restart`           | Passed after fixing empty-response parsing; real MySQL/MongoDB/Redis readiness, gateway assets, registration/JWT, wallet CRUD, portfolio and persistence across database/BFF restarts |
+| MongoDB cold read after restart                                    | Passed; smoke script deletes the two Redis balance keys before comparing restored holdings                                                                                            |
+| `$env:E2E_BASE_URL = 'http://127.0.0.1:8080'; npm run test:e2e`    | 2 passed against the Compose Nginx gateway: federated demo/watchlist workflow and mobile registration/empty state                                                                     |
+| `.venv\Scripts\python.exe -m pytest services/bff/tests -q`         | 11 passed; these remain mock/SQLite tests, separate from the real integration checks above                                                                                            |
+| Ruff check and format check for BFF, migrations, tests and scripts | Passed; 14 files already formatted                                                                                                                                                    |
+| `docker compose ps` and BFF logs                                   | All five services healthy; Gunicorn startup, Redis cache hits/misses and request correlation IDs observed                                                                             |
 
 The first restart smoke attempt verified persistence but failed during cleanup because of the HTTP-helper defect described above. The subsequent full run passed, including wallet removal. The first failed attempt left its unique smoke account and remaining test wallet in the local database; the successful run cleaned up its own wallets. No volumes were deleted. Compose remains running at http://localhost:8080.
 
@@ -74,7 +74,7 @@ P1 is now real-container integration-verified. P2 has not started.
 
 ### Judge demo
 
-1. Open http://localhost:8080, click **Fill demo credentials**, and sign in. Show the simulated $3,840 portfolio and two wallets.
+1. Open http://localhost:8080, enter the published demo login, and sign in. Show the simulated $6,852 portfolio, four wallets, and the per-wallet asset cards.
 2. Show `/remotes/portfolio/assets/remoteEntry.js` in browser Network tools; add and remove a public address.
 3. Open http://localhost:8080/docs for JWT/API validation and http://localhost:8080/health/ready for dependency readiness.
 4. Show `docker compose ps`, run `python scripts/smoke_p1.py --restart`, then show cache hits/misses and correlation IDs with `docker compose logs bff`.

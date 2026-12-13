@@ -6,13 +6,16 @@ import type {
 } from '@walletguard/contracts';
 import {
   accountsFrom,
+  estimateSepoliaFee,
   networks,
   sendSepolia,
   mobileWallet,
   walletError,
   type EvmProvider,
+  type SepoliaFeeEstimate,
 } from '@walletguard/wallet';
 import ApprovalDiscovery from './ApprovalDiscovery';
+import RegistryPanel from './RegistryPanel';
 
 interface ProviderChoice {
   id: string;
@@ -20,20 +23,35 @@ interface ProviderChoice {
   provider: EvmProvider;
 }
 
+function publishWalletConnection(
+  account: string,
+  chain_id: string,
+  provider: string,
+) {
+  window.dispatchEvent(
+    new CustomEvent('walletguard:wallet-connection', {
+      detail: account && chain_id ? { account, chain_id, provider } : null,
+    }),
+  );
+}
+
 export default function WalletTools({
   request,
   onWatchlistChange,
   demoMode,
   walletConnectProjectId,
+  active = true,
 }: {
   request: ApiRequest;
   onWatchlistChange: () => void;
   demoMode: boolean;
   walletConnectProjectId?: string;
+  active?: boolean;
 }) {
   const [choices, setChoices] = useState<ProviderChoice[]>([]);
   const [selected, setSelected] = useState('');
   const [provider, setProvider] = useState<EvmProvider | null>(null);
+  const [connectedProvider, setConnectedProvider] = useState('');
   const [account, setAccount] = useState('');
   const [chain, setChain] = useState('');
   const [target, setTarget] = useState(11155111);
@@ -41,12 +59,20 @@ export default function WalletTools({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [hash, setHash] = useState('');
+  const [feeEstimate, setFeeEstimate] = useState<SepoliaFeeEstimate | null>(
+    null,
+  );
+  const [pendingTransaction, setPendingTransaction] = useState<Record<
+    string,
+    string
+  > | null>(null);
   const [report, setReport] = useState<ApprovalReport | null>(null);
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [pairing, setPairing] = useState<{ uri: string; image: string } | null>(
     null,
   );
   const pairingController = useRef<AbortController | null>(null);
+  const chainRef = useRef('');
 
   useEffect(() => {
     const announce = (event: Event) => {
@@ -85,10 +111,11 @@ export default function WalletTools({
   }, []);
 
   useEffect(() => {
+    if (!active) return;
     request<Wallet[]>('/wallets')
       .then(setWallets)
       .catch((cause) => setError(walletError(cause)));
-  }, [request]);
+  }, [request, active]);
 
   useEffect(() => {
     if (!provider) return;
@@ -96,18 +123,46 @@ export default function WalletTools({
       setReport(null);
       setHash('');
       setMessage('');
+      setFeeEstimate(null);
+      setPendingTransaction(null);
     };
     const accounts = (...args: unknown[]) => {
-      setAccount(accountsFrom(args[0])[0] ?? '');
+      const nextAccount = accountsFrom(args[0])[0] ?? '';
+      setAccount(nextAccount);
+      publishWalletConnection(nextAccount, chainRef.current, connectedProvider);
       reset();
     };
     const changedChain = (...args: unknown[]) => {
-      setChain(typeof args[0] === 'string' ? args[0] : '');
+      const next = typeof args[0] === 'string' ? args[0] : '';
+      const previous = chainRef.current;
+      chainRef.current = next;
+      setChain(next);
+      publishWalletConnection(account, next, connectedProvider);
       reset();
+      if (account && previous && next && previous !== next) {
+        try {
+          void request('/wallet-events/network-change', {
+            method: 'POST',
+            body: JSON.stringify({
+              address: account,
+              from_chain_id: Number(BigInt(previous)),
+              to_chain_id: Number(BigInt(next)),
+            }),
+          })
+            .then(() =>
+              setMessage('Network change queued for your alert stream.'),
+            )
+            .catch((cause) => setError(walletError(cause)));
+        } catch (cause) {
+          setError(walletError(cause));
+        }
+      }
     };
     const disconnected = () => {
       setAccount('');
       setChain('');
+      chainRef.current = '';
+      publishWalletConnection('', '', '');
       reset();
     };
     provider.on?.('accountsChanged', accounts);
@@ -118,7 +173,7 @@ export default function WalletTools({
       provider.removeListener?.('chainChanged', changedChain);
       provider.removeListener?.('disconnect', disconnected);
     };
-  }, [provider]);
+  }, [provider, account, request, connectedProvider]);
 
   async function action(operation: () => Promise<void>) {
     setBusy(true);
@@ -134,12 +189,17 @@ export default function WalletTools({
   }
 
   async function connect() {
-    const choice = choices.find((item) => item.id === selected) ?? choices[0];
+    const choice =
+      choices.find((item) => item.id === selected) ??
+      choices.find((item) => item.name.trim().toLowerCase() === 'metamask') ??
+      choices.find((item) => item.id === 'injected') ??
+      choices[0];
     if (!choice)
       throw new Error(
         'Install or enable an Ethereum browser wallet, then reload this page.',
       );
     setProvider(choice.provider);
+    setConnectedProvider(choice.name);
     const accounts = accountsFrom(
       await choice.provider.request({ method: 'eth_requestAccounts' }),
     );
@@ -148,6 +208,8 @@ export default function WalletTools({
     const chainId = await choice.provider.request({ method: 'eth_chainId' });
     setAccount(accounts[0]);
     setChain(String(chainId));
+    chainRef.current = String(chainId);
+    publishWalletConnection(accounts[0], String(chainId), choice.name);
     setReport(null);
     setHash('');
   }
@@ -165,10 +227,18 @@ export default function WalletTools({
       controller.signal,
     ).finally(() => setPairing(null));
     setProvider(next);
+    setConnectedProvider('WalletConnect');
     setAccount(
       accountsFrom(await next.request({ method: 'eth_accounts' }))[0] ?? '',
     );
-    setChain(String(await next.request({ method: 'eth_chainId' })));
+    const nextChain = String(await next.request({ method: 'eth_chainId' }));
+    setChain(nextChain);
+    chainRef.current = nextChain;
+    publishWalletConnection(
+      accountsFrom(await next.request({ method: 'eth_accounts' }))[0] ?? '',
+      nextChain,
+      'WalletConnect',
+    );
   }
 
   async function switchChain() {
@@ -208,7 +278,10 @@ export default function WalletTools({
         params: [{ chainId: `0x${target.toString(16)}` }],
       });
     }
-    setChain(String(await provider.request({ method: 'eth_chainId' })));
+    const nextChain = String(await provider.request({ method: 'eth_chainId' }));
+    setChain(nextChain);
+    chainRef.current = nextChain;
+    publishWalletConnection(account, nextChain, connectedProvider);
     setReport(null);
     setHash('');
   }
@@ -241,6 +314,8 @@ export default function WalletTools({
     const form = new FormData(event.currentTarget);
     setReport(null);
     setHash('');
+    setFeeEstimate(null);
+    setPendingTransaction(null);
     await action(async () =>
       setReport(
         await request<ApprovalReport>('/approvals/check', {
@@ -256,9 +331,11 @@ export default function WalletTools({
     );
   }
 
-  async function sign(revoke: boolean) {
+  async function reviewTransaction(revoke: boolean) {
     if (!provider || !account)
       throw new Error('Connect your browser wallet first.');
+    setFeeEstimate(null);
+    setPendingTransaction(null);
     let transaction: Record<string, string> = {
       from: account,
       to: account,
@@ -277,9 +354,24 @@ export default function WalletTools({
         );
       transaction = report.revoke_transaction;
     }
+    const estimate = await estimateSepoliaFee(provider, account, transaction);
+    setFeeEstimate(estimate);
+    setPendingTransaction(transaction);
+    setMessage(
+      estimate.sufficient_balance
+        ? 'Review the estimated fee, then continue to MetaMask for final approval.'
+        : `Estimated fee is ${estimate.fee_eth} Sepolia ETH, above the available balance. No transaction was sent.`,
+    );
+  }
+
+  async function signReviewedTransaction() {
+    if (!provider || !account || !pendingTransaction)
+      throw new Error('Review a transaction fee before opening your wallet.');
     setHash('');
-    const nextHash = await sendSepolia(provider, account, transaction);
+    const nextHash = await sendSepolia(provider, account, pendingTransaction);
     setHash(nextHash);
+    setPendingTransaction(null);
+    setFeeEstimate(null);
     setReport(null);
     setMessage(
       'Transaction submitted, not yet confirmed. Check its receipt below.',
@@ -349,8 +441,13 @@ export default function WalletTools({
                 ?.disconnect?.()
                 .catch((cause) => setError(walletError(cause)));
               setProvider(null);
+              setConnectedProvider('');
               setAccount('');
               setChain('');
+              setFeeEstimate(null);
+              setPendingTransaction(null);
+              chainRef.current = '';
+              publishWalletConnection('', '', '');
               setReport(null);
               setHash('');
               setMessage(
@@ -433,17 +530,25 @@ export default function WalletTools({
             <button
               className="secondary"
               disabled={busy || network?.id !== 11155111}
-              onClick={() => void action(() => sign(false))}
+              onClick={() => void action(() => reviewTransaction(false))}
             >
-              Send Sepolia self-test (0 ETH)
+              Estimate fee for Sepolia self-test
             </button>
           </div>
           <p className="table-note">
-            The self-test sends 0 test ETH to your own address; Sepolia test ETH
-            is still needed for gas.
+            First review the estimated gas limit and fee for a 0 ETH self-send
+            on Sepolia. Continue to MetaMask only after reviewing; the wallet
+            shows the final details before you approve.
           </p>
         </>
       )}
+      <RegistryPanel
+        request={request}
+        provider={provider}
+        account={account}
+        chain={chain}
+        active={active}
+      />
       <div className="dapp-links">
         <strong>Blockchain applications: </strong>
         <a
@@ -491,6 +596,12 @@ export default function WalletTools({
         Specify a token contract and spender from your transaction history.
         Checks always read the live network, including in demo mode.
       </p>
+      <p className="table-note">
+        Run this review before approving a spender in another app. It checks the
+        current allowance, spender verification, and WalletGuard blocklist.
+        WalletGuard cannot inspect or stop a pending MetaMask request from a
+        separate dApp; review the recipient and allowance in your wallet.
+      </p>
       <button
         disabled={busy}
         onClick={() =>
@@ -504,7 +615,11 @@ export default function WalletTools({
       <form
         className="p2-form"
         onSubmit={check}
-        onChange={() => setReport(null)}
+        onChange={() => {
+          setReport(null);
+          setFeeEstimate(null);
+          setPendingTransaction(null);
+        }}
       >
         <label>
           Approval owner
@@ -552,7 +667,7 @@ export default function WalletTools({
         </button>
       </form>
       {report && (
-        <div className="notice">
+        <div className={`notice risk-report risk-${report.risk}`}>
           <strong>Risk: {report.risk.toUpperCase()}</strong>
           <p>
             {report.simulated ? 'SIMULATED · ' : ''}Score:{' '}
@@ -593,11 +708,51 @@ export default function WalletTools({
                 account.toLowerCase() !== report.owner.toLowerCase() ||
                 network?.id !== 11155111
               }
-              onClick={() => void action(() => sign(true))}
+              onClick={() => void action(() => reviewTransaction(true))}
             >
-              Revoke on Sepolia (set allowance to 0)
+              Estimate fee before revoking
             </button>
           )}
+        </div>
+      )}
+      {feeEstimate && pendingTransaction && (
+        <div className="notice">
+          <strong>Sepolia transaction fee estimate</strong>
+          <p>
+            Estimated network fee: {feeEstimate.fee_eth} ETH
+            {' · '}gas limit {feeEstimate.gas_limit}
+            {' · '}gas price {feeEstimate.gas_price_gwei} gwei
+          </p>
+          <p className="table-note">
+            Available balance: {feeEstimate.balance_eth} Sepolia ETH. The final
+            fee can change; MetaMask shows the final transaction details before
+            you approve. WalletGuard will recheck the account, network, and
+            balance before opening MetaMask.
+          </p>
+          {!feeEstimate.sufficient_balance && (
+            <p className="error" role="alert">
+              Balance is below the estimated fee. No transaction was sent.
+            </p>
+          )}
+          <button
+            className="primary"
+            disabled={busy || !feeEstimate.sufficient_balance}
+            onClick={() => void action(signReviewedTransaction)}
+          >
+            Continue to MetaMask
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => {
+              setFeeEstimate(null);
+              setPendingTransaction(null);
+              setMessage(
+                'Transaction review cancelled. No transaction was sent.',
+              );
+            }}
+          >
+            Cancel review
+          </button>
         </div>
       )}
       {error && (

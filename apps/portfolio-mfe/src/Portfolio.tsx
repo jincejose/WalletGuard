@@ -1,14 +1,9 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   Portfolio as PortfolioData,
   PortfolioProps,
 } from '@walletguard/contracts';
+import WalletWatchlist from './WalletWatchlist';
 
 const usd = (value: string | null) =>
   value === null
@@ -21,14 +16,13 @@ const usd = (value: string | null) =>
 export default function Portfolio({ request, demoMode }: PortfolioProps) {
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [label, setLabel] = useState('');
-  const [address, setAddress] = useState('');
+  const [walletRevision, setWalletRevision] = useState(0);
   const [source, setSource] = useState('live');
   const [loading, setLoading] = useState(false);
   const controller = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    setWalletRevision((value) => value + 1);
     controller.current?.abort();
     const next = new AbortController();
     controller.current = next;
@@ -55,77 +49,59 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
     return () => controller.current?.abort();
   }, [load]);
 
-  async function addWallet(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await request('/wallets', {
-        method: 'POST',
-        body: JSON.stringify({ label: label.trim(), address: address.trim() }),
-      });
-      setLabel('');
-      setAddress('');
-      await load();
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Unable to add wallet.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeWallet(id: string) {
-    setBusy(true);
-    setError('');
-    try {
-      await request(`/wallets/${id}`, { method: 'DELETE' });
-      await load();
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Unable to remove wallet.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div data-testid="portfolio-remote" id="portfolio">
       <section className="page-heading">
         <div>
           <div className="eyebrow">YOUR ONCHAIN OVERVIEW</div>
-          <h1>Portfolio</h1>
+          <h2>Portfolio overview</h2>
           <p className="muted">A little clarity across all your wallets.</p>
         </div>
-        <button
-          className="secondary"
-          disabled={loading}
-          onClick={() => void load()}
-        >
-          ↻ Refresh
-        </button>
-      </section>
-      <label className="source-picker">
-        Portfolio data source
-        <select
-          value={source}
-          onChange={(event) => {
-            setData(null);
-            setSource(event.target.value);
-          }}
-        >
-          <option value="live">Live blockchain — coins & watched tokens</option>
+        <div className="portfolio-toolbar">
+          <label className="source-picker">
+            Portfolio data source
+            <select
+              value={source}
+              onChange={(event) => {
+                setData(null);
+                setSource(event.target.value);
+              }}
+            >
+              <option value="live">
+                Live blockchain — coins & watched tokens
+              </option>
+              {demoMode && (
+                <option value="demo">Offline demo — simulated fixtures</option>
+              )}
+            </select>
+          </label>
           {demoMode && (
-            <option value="demo">Offline demo — simulated fixtures</option>
+            <button
+              className="secondary"
+              disabled={loading}
+              onClick={() => {
+                setData(null);
+                setSource((current) => (current === 'demo' ? 'live' : 'demo'));
+              }}
+            >
+              {source === 'demo' ? 'Back to live balances' : 'Preview sample values'}
+            </button>
           )}
-        </select>
-      </label>
+          <button
+            className="secondary"
+            disabled={loading}
+            onClick={() => void load()}
+          >
+            ↻ Refresh
+          </button>
+        </div>
+      </section>
       {source === 'demo' && (
         <div className="notice">
-          <strong>Demo workspace · Simulated data.</strong> This portfolio view
-          uses fixtures. Select live blockchain data to read native coins.
+          <strong>Demo workspace · Simulated data.</strong> The four seeded
+          wallets show sample ETH/POL quantities and illustrative USD values.
+          These are examples, not on-chain balances. Select live blockchain
+          data to read saved public addresses.
         </div>
       )}
       {error && (
@@ -133,53 +109,57 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
           {error}
         </div>
       )}
-      {!data ? (
-        <section className="panel" role="status">
-          {error ? 'Portfolio could not be loaded.' : 'Loading your portfolio…'}
+      {data && (
+        <section className="summary-grid" aria-label="Portfolio summary">
+          <div className="panel featured">
+            <div className="metric-label">
+              {data.total_is_partial
+                ? 'PRICED SUBTOTAL · INCOMPLETE'
+                : 'TOTAL PORTFOLIO VALUE'}
+            </div>
+            <div className="metric-value">{usd(data.total_value_usd)}</div>
+            <div className="metric-foot">
+              {data.simulated
+                ? 'Synthetic snapshot · USD'
+                : 'Live native + watched ERC-20 assets · USD'}
+            </div>
+          </div>
+          <div className="panel">
+            <div className="metric-label">WATCHED WALLETS</div>
+            <div className="metric-value">
+              {String(data.wallets.length).padStart(2, '0')}
+            </div>
+            <div className="metric-foot">Public addresses only</div>
+          </div>
+          <div className="panel">
+            <div className="metric-label">NETWORKS WITH ASSETS</div>
+            <div className="metric-value">
+              {String(
+                new Set(
+                  data.holdings
+                    .filter((holding) => Number(holding.quantity) > 0)
+                    .map((holding) => holding.chain_id),
+                ).size,
+              ).padStart(2, '0')}
+            </div>
+            <div className="metric-foot">Includes Sepolia testnet</div>
+          </div>
         </section>
-      ) : (
-        <>
-          <section className="summary-grid" aria-label="Portfolio summary">
-            <div className="panel featured">
-              <div className="metric-label">
-                {data.total_is_partial
-                  ? 'PRICED SUBTOTAL · INCOMPLETE'
-                  : 'TOTAL PORTFOLIO VALUE'}
-              </div>
-              <div className="metric-value">{usd(data.total_value_usd)}</div>
-              <div className="metric-foot">
-                {data.simulated
-                  ? 'Synthetic snapshot · USD'
-                  : 'Live native + watched ERC-20 assets · USD'}
-              </div>
-            </div>
-            <div className="panel">
-              <div className="metric-label">WATCHED WALLETS</div>
-              <div className="metric-value">
-                {String(data.wallets.length).padStart(2, '0')}
-              </div>
-              <div className="metric-foot">Public addresses only</div>
-            </div>
-            <div className="panel">
-              <div className="metric-label">NETWORKS WITH ASSETS</div>
-              <div className="metric-value">
-                {String(
-                  new Set(
-                    data.holdings
-                      .filter((holding) => Number(holding.quantity) > 0)
-                      .map((holding) => holding.chain_id),
-                  ).size,
-                ).padStart(2, '0')}
-              </div>
-              <div className="metric-foot">Includes Sepolia testnet</div>
-            </div>
-          </section>
-          <section className="content-grid">
-            <div className="panel">
-              <div className="section-header">
-                <h2>Asset breakdown</h2>
-                <span className="section-tag">ALL WALLETS</span>
-              </div>
+      )}
+      <section className="content-grid">
+        <div className="panel">
+          <div className="section-header">
+            <h2>Asset breakdown</h2>
+            <span className="section-tag">ALL WALLETS</span>
+          </div>
+          {!data ? (
+            <p className="empty" role="status">
+              {error
+                ? 'Portfolio could not be loaded.'
+                : 'Loading your portfolio…'}
+            </p>
+          ) : (
+            <>
               {data.holdings.length ? (
                 <div className="table-wrapper">
                   <table>
@@ -201,9 +181,15 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
                           <td>
                             <div className="token-cell">
                               <span
-                                className={`token-icon ${holding.chain_id === 137 ? 'polygon' : ''}`}
+                                className={`token-icon ${holding.symbol === 'USDC' ? 'usdc' : holding.chain_id === 137 ? 'polygon' : ''}`}
                               >
-                                {holding.symbol === 'POL' ? 'P' : 'Ξ'}
+                                {holding.symbol === 'USDC'
+                                  ? '$'
+                                  : holding.symbol === 'POL'
+                                    ? 'P'
+                                    : holding.symbol === 'ETH'
+                                      ? 'Ξ'
+                                      : holding.symbol.slice(0, 1)}
                               </span>
                               <span>
                                 <strong>{holding.symbol}</strong>
@@ -216,10 +202,26 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
                           <td>
                             <strong>{usd(holding.value_usd)}</strong>
                           </td>
-                          <td title={holding.accounting_coverage}>
+                          <td
+                            title={holding.accounting_coverage}
+                            className={
+                              holding.average_buy_price_usd == null
+                                ? 'amount-muted'
+                                : ''
+                            }
+                          >
                             {usd(holding.average_buy_price_usd ?? null)}
                           </td>
-                          <td title={holding.accounting_coverage}>
+                          <td
+                            title={holding.accounting_coverage}
+                            className={
+                              holding.net_profit_loss_usd == null
+                                ? 'amount-muted'
+                                : holding.net_profit_loss_usd.startsWith('-')
+                                  ? 'amount-negative'
+                                  : 'amount-positive'
+                            }
+                          >
                             {usd(holding.net_profit_loss_usd ?? null)}
                           </td>
                         </tr>
@@ -237,71 +239,97 @@ export default function Portfolio({ request, demoMode }: PortfolioProps) {
                 Balance snapshot: {data.as_of}
                 {data.price_as_of ? ` · Quotes: ${data.price_as_of}` : ''}
               </p>
-              {data.networks?.map((network) => (
-                <p className="table-note" key={network.chain_id}>
-                  {network.chain}: {network.status}{' '}
-                  {network.block_number !== null
-                    ? `· block ${network.block_number}`
-                    : ''}{' '}
-                  · {network.detail}
-                </p>
-              ))}
-            </div>
-            <div className="panel">
-              <div className="section-header">
-                <h2>Your wallets</h2>
-                <span className="section-tag">WATCH-ONLY</span>
-              </div>
-              {data.wallets.map((wallet) => (
-                <div className="wallet-entry" key={wallet.id}>
-                  <div className="wallet-title">
-                    <strong>{wallet.label}</strong>
-                    <button
-                      className="remove-button"
-                      disabled={busy}
-                      aria-label={`Remove ${wallet.label}`}
-                      onClick={() => void removeWallet(wallet.id)}
+              {!!data.networks?.length && (
+                <div className="network-status-grid">
+                  {data.networks.map((network) => (
+                    <div
+                      className="network-status"
+                      data-status={network.status}
+                      key={network.chain_id}
                     >
-                      Remove
-                    </button>
-                  </div>
-                  <code className="wallet-address">{wallet.address}</code>
-                  <small>● Ethereum / Polygon / Sepolia</small>
+                      <span className="status-dot" />
+                      <strong>{network.chain}</strong>
+                      <span>{network.status}</span>
+                      <small>
+                        {network.block_number !== null
+                          ? `Block ${network.block_number}`
+                          : 'No block available'}
+                      </small>
+                      <p>{network.detail}</p>
+                    </div>
+                  ))}
                 </div>
-              ))}
-              {!data.wallets.length && (
-                <p className="empty">Add your first public wallet address.</p>
               )}
-              <form className="wallet-form" onSubmit={addWallet}>
-                <h3>Watch another wallet</h3>
-                <label htmlFor="wallet-label">Wallet label</label>
-                <input
-                  id="wallet-label"
-                  placeholder="e.g. Long-term savings"
-                  value={label}
-                  onChange={(event) => setLabel(event.target.value)}
-                  maxLength={80}
-                  required
-                />
-                <label htmlFor="wallet-address">Public address</label>
-                <input
-                  id="wallet-address"
-                  placeholder="0x…"
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                  pattern="0x[a-fA-F0-9]{40}"
-                  maxLength={42}
-                  required
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-                <button className="primary full-width" disabled={busy}>
-                  {busy ? 'Saving…' : '+ Add watch-only wallet'}
-                </button>
-              </form>
+            </>
+          )}
+        </div>
+        <WalletWatchlist
+          request={request}
+          revision={walletRevision}
+          onChange={() => {
+            setData(null);
+            void load();
+          }}
+        />
+      </section>
+      {data && (
+        <section className="panel wallet-allocation-panel">
+          <div className="section-header">
+            <div>
+              <h2>Breakdown by watched wallet</h2>
+              <p className="muted">
+                {data.simulated
+                  ? 'Synthetic demo balances, shown separately for each wallet.'
+                  : 'Live balances read from each saved public address.'}
+              </p>
             </div>
-          </section>
-        </>
+            <span className="section-tag">
+              {data.wallet_breakdown.length} WALLETS
+            </span>
+          </div>
+          {data.wallet_breakdown.length ? (
+            <div className="wallet-allocation-grid">
+              {data.wallet_breakdown.map((wallet) => (
+                <article className="wallet-allocation-card" key={wallet.id}>
+                  <div className="wallet-allocation-heading">
+                    <div>
+                      <strong>{wallet.label}</strong>
+                      <code>{`${wallet.address.slice(0, 8)}…${wallet.address.slice(-6)}`}</code>
+                    </div>
+                    <strong>
+                      {wallet.total_is_partial ? '≈ ' : ''}
+                      {usd(wallet.total_value_usd)}
+                    </strong>
+                  </div>
+                  {wallet.holdings.length ? (
+                    <ul>
+                      {wallet.holdings.map((holding) => (
+                        <li
+                          key={`${holding.chain_id}:${holding.token_address ?? holding.symbol}`}
+                        >
+                          <span>
+                            {holding.symbol} <small>{holding.chain}</small>
+                          </span>
+                          <span>
+                            {holding.quantity} · {usd(holding.value_usd)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="empty">
+                      No indexed balances for this address.
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="empty">
+              Add watched addresses to see wallet allocations.
+            </p>
+          )}
+        </section>
       )}
     </div>
   );

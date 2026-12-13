@@ -30,6 +30,14 @@ export interface Holding {
 
 export interface Portfolio {
   wallets: Wallet[];
+  wallet_breakdown: {
+    id: string;
+    address: string;
+    label: string;
+    holdings: Holding[];
+    total_value_usd: string | null;
+    total_is_partial: boolean;
+  }[];
   holdings: Holding[];
   total_value_usd: string;
   simulated: boolean;

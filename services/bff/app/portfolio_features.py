@@ -72,8 +72,11 @@ def risk_details(chain_id, spender, amount, spender_code, simulated=False):
     verification = "unverified" if simulated else contract_verification(chain_id, spender)
     score = 0
     reasons = []
+    if blocked:
+        score = 100
+        reasons.append("Spender appears on the configured operator blocklist.")
     if amount:
-        score = 10
+        score = max(score, 10)
         reasons.append("Spender can transfer tokens up to this allowance.")
         if amount >= 2**255:
             score += 50
@@ -81,9 +84,6 @@ def risk_details(chain_id, spender, amount, spender_code, simulated=False):
         if spender_code in ("0x", "0x0", "0x00"):
             score += 50
             reasons.append("Spender has no contract bytecode at the sampled block.")
-        if blocked:
-            score = 100
-            reasons.append("Spender appears on the configured operator blocklist.")
         if verification != "verified":
             score += 25 if verification == "unverified" else 15
             reasons.append(
@@ -91,6 +91,22 @@ def risk_details(chain_id, spender, amount, spender_code, simulated=False):
                 if verification == "unverified"
                 else "Contract verification unavailable; configure an Etherscan API key."
             )
+    elif blocked:
+        reasons.append(
+            "The spender is blocked even though this token currently has no allowance. "
+            "Do not grant it a new allowance."
+        )
+    elif verification == "unverified":
+        score = 25
+        reasons.append(
+            "Spender source is unverified. Review it carefully before granting a new allowance."
+        )
+    elif verification != "verified":
+        score = 15
+        reasons.append(
+            "Spender source verification is unavailable. Confirm it before "
+            "granting a new allowance."
+        )
     else:
         reasons.append(
             "No current allowance for this exact pair. Other permissions are outside this check."
@@ -98,7 +114,7 @@ def risk_details(chain_id, spender, amount, spender_code, simulated=False):
     score = min(score, 100)
     return {
         "risk_score": score,
-        "risk": "none" if not amount else "high" if score >= 60 else "review",
+        "risk": "high" if score >= 60 else "review" if score > 0 else "none",
         "reasons": reasons,
         "verification_status": verification,
         "blocklisted": blocked,
@@ -165,7 +181,7 @@ def check_approval(wallet, chain_id, token, spender):
             "value": "0x0",
             "data": "0x095ea7b3" + spender[2:].zfill(64) + "0" * 64,
         }
-    return {
+    result = {
         "chain_id": chain_id,
         "owner": wallet.address,
         "token": token,
@@ -180,6 +196,26 @@ def check_approval(wallet, chain_id, token, spender):
             "coverage; zero allowance is not a safety guarantee."
         ),
     }
+    if chain_id == 11155111:
+        from .registry_routes import registry_policy
+
+        try:
+            policy = registry_policy(wallet.user_id, wallet.address, spender)
+        except ProviderError:
+            policy = {"status": "unavailable", "blocked": None}
+        result["registry_check_status"] = policy["status"]
+        result["personal_blocklisted"] = policy["blocked"] is True
+        if policy["blocked"]:
+            result.update(risk_score=100, risk="high", blocklisted=True)
+            result["reasons"].append(
+                "The wallet owner blocked this spender in WalletGuardRegistry on Sepolia. "
+                "Do not grant it a new allowance."
+            )
+        elif policy["status"] == "unavailable":
+            result["reasons"].append(
+                "Custom registry preference could not be confirmed; review its status separately."
+            )
+    return result
 
 
 def discover(wallet, chain_id, from_block=None):

@@ -25,7 +25,19 @@ class RuleSchema(Schema):
     kind = fields.String(
         required=True,
         validate=validate.OneOf(
-            ["gas_below", "price_above", "price_below", "transfer", "risky_approval"]
+            [
+                "gas_below",
+                "high_gas_fee",
+                "price_above",
+                "price_below",
+                "transfer",
+                "risky_approval",
+                "unlimited_allowance",
+                "unverified_contract",
+                "suspicious_transaction",
+                "network_change",
+                "dangerous_permission",
+            ]
         ),
     )
     chain_id = fields.Integer(required=True, validate=validate.OneOf([1, 137, 11155111]))
@@ -128,6 +140,34 @@ class MonitoringSchema(Schema):
     enabled = fields.Boolean(required=True)
 
 
+class NetworkChangeSchema(Schema):
+    address = fields.String(required=True, validate=validate.Regexp(r"^0x[a-fA-F0-9]{40}$"))
+    from_chain_id = fields.Integer(required=True, validate=validate.Range(min=1, max=4294967295))
+    to_chain_id = fields.Integer(required=True, validate=validate.Range(min=1, max=4294967295))
+
+
+@alerts.route("/wallet-events/network-change")
+class NetworkChange(MethodView):
+    @jwt_required()
+    @alerts.arguments(NetworkChangeSchema)
+    @alerts.response(202, ObjectSchema)
+    def post(self, data):
+        if data["from_chain_id"] == data["to_chain_id"]:
+            abort(422, message="The wallet is already on that network.")
+        event = enqueue(
+            "network_change",
+            {
+                "chain_id": data["to_chain_id"],
+                "address": data["address"].lower(),
+                "from_chain_id": data["from_chain_id"],
+                "to_chain_id": data["to_chain_id"],
+            },
+            get_jwt_identity(),
+        )
+        db.session.commit()
+        return {"data": {"event_id": event["id"], "status": "queued"}}
+
+
 @alerts.route("/demo/monitoring-alert")
 class MonitoringDemo(MethodView):
     @jwt_required()
@@ -212,8 +252,45 @@ class Simulate(MethodView):
             abort(404, message="Demo simulations are disabled.")
         values = {
             "gas-drop": ("gas", {"gas_gwei": "8"}),
+            "high-gas-fee": ("gas", {"gas_gwei": "120"}),
             "transfer": ("transfer", {"quantity": "1", "asset": "native"}),
             "risky-approval": ("approval", {"risk_score": 95}),
+            "unlimited-allowance": (
+                "approval",
+                {
+                    "allowance_raw": str(2**256 - 1),
+                    "current_allowance_raw": str(2**256 - 1),
+                    "risk_score": 60,
+                    "verification_status": "verified",
+                },
+            ),
+            "unverified-contract": (
+                "approval",
+                {
+                    "allowance_raw": "1",
+                    "current_allowance_raw": "1",
+                    "risk_score": 35,
+                    "verification_status": "unverified",
+                },
+            ),
+            "suspicious-transaction": (
+                "transfer",
+                {"quantity": "1", "asset": "native", "suspicious": True},
+            ),
+            "network-change": (
+                "network_change",
+                {"from_chain_id": 1, "to_chain_id": 137},
+            ),
+            "dangerous-permission": (
+                "approval",
+                {
+                    "allowance_raw": "1",
+                    "current_allowance_raw": "1",
+                    "risk_score": 95,
+                    "verification_status": "verified",
+                    "blocklisted": True,
+                },
+            ),
             "price-target": ("price", {"asset": "native", "price_usd": "900"}),
             "failure": ("failure", {}),
         }

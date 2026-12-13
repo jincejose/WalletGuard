@@ -12,6 +12,7 @@ declare module 'security/Security' {
     demoMode: boolean;
     onWatchlistChange: () => void;
     walletConnectProjectId?: string;
+    active?: boolean;
   }>;
   export default Security;
 }

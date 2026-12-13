@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { fillDemoCredentials } from './navigation';
 
 test('real federated remote: login, aggregate, add, remove and logout', async ({
   page,
@@ -17,24 +18,40 @@ test('real federated remote: login, aggregate, add, remove and logout', async ({
       response.ok(),
   );
   await page.goto('/');
-  await page.getByRole('button', { name: 'Fill demo credentials' }).click();
-  await page.getByRole('button', { name: 'Sign in →', exact: true }).click();
+  await fillDemoCredentials(page);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await remoteEntry;
   await expect(page.getByTestId('portfolio-remote')).toBeVisible();
   await expect(page.getByLabel('Portfolio data source')).toBeEnabled({
     timeout: 45000,
   });
+  await expect(
+    page.getByText('Live native + watched ERC-20 assets · USD', {
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: 45000 });
+  await expect(
+    page.getByRole('region', { name: 'Portfolio summary' }),
+  ).toContainText('WATCHED WALLETS');
+  // Live RPC configuration is optional in the isolated browser-test stack.
+  // Verify asset rows against the deterministic offline fixture instead.
   await page.getByLabel('Portfolio data source').selectOption('demo');
-  await expect(page.getByText('$3,840.00').first()).toBeVisible();
+  await expect(page.getByText('$6,852.00').first()).toBeVisible();
   await expect(
     page.getByText('Simulated data.', { exact: false }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('row', { name: /ETH Ethereum/ }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Polygon', { exact: true }).first(),
   ).toBeVisible();
   await page
     .getByLabel('Wallet label', { exact: true })
     .fill('Browser test wallet');
   await page
     .getByLabel('Public address', { exact: true })
-    .fill(`0x${'3'.repeat(40)}`);
+    .fill(`0x${'5'.repeat(40)}`);
   await page.getByRole('button', { name: '+ Add watch-only wallet' }).click();
   await expect(
     page.getByText('Browser test wallet', { exact: true }),
@@ -49,6 +66,15 @@ test('real federated remote: login, aggregate, add, remove and logout', async ({
   await expect(
     page.getByText('Browser test wallet', { exact: true }),
   ).toHaveCount(0);
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Accounting', exact: true })
+    .click();
+  const accounting = page.getByRole('region', { name: 'Accounting section' });
+  await expect(accounting.locator('tbody tr')).toHaveCount(3);
+  await expect(
+    accounting.getByText('1962.5', { exact: true }).first(),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(
     page.getByRole('heading', { name: 'Open your workspace' }),

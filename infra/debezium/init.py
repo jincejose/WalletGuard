@@ -28,6 +28,7 @@ admin = KafkaAdminClient(bootstrap_servers="redpanda:9092")
 for topic in (
     "walletguard.chain.transfers.v1",
     "walletguard.chain.approvals.v1",
+    "walletguard.chain.network.v1",
     "walletguard.market.gas.v1",
     "walletguard.market.prices.v1",
     "walletguard.alerts.triggered.v1",
